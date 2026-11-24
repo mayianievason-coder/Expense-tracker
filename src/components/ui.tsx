@@ -38,7 +38,7 @@ export function Stat({ label, value, sub, tone }: { label: string; value: ReactN
   return (
     <div className="rounded-xl border border-line bg-surface p-4">
       <div className="text-xs font-medium uppercase tracking-wide text-ink-3">{label}</div>
-      <div className="tabular mt-1 text-2xl font-semibold">{value}</div>
+      <div className="tabular mt-1 break-words text-lg font-semibold sm:text-2xl">{value}</div>
       {sub && <div className={`mt-1 text-xs ${toneClass}`}>{sub}</div>}
     </div>
   );

@@ -29,7 +29,6 @@ export function Breakdown({ rows, currency, emptyText }: { rows: BreakdownRow[];
               <span className="flex min-w-0 items-center gap-2">
                 {r.color !== undefined && <CategoryDot color={r.color ?? null} />}
                 <span className="truncate">{r.label}</span>
-                {over && <span className="shrink-0 rounded-full bg-bad-soft px-1.5 text-[11px] font-medium text-bad">▲ Over budget</span>}
               </span>
               <span className="tabular shrink-0 font-medium">
                 {formatMoney(r.total, currency)}
@@ -48,6 +47,9 @@ export function Breakdown({ rows, currency, emptyText }: { rows: BreakdownRow[];
                 <div className="absolute -top-0.5 h-3 w-0.5 rounded bg-ink-2" style={{ left: `calc(${(r.budget / max) * 100}% - 1px)` }} aria-hidden />
               ) : null}
             </div>
+            {over && pct !== null && (
+              <div className="mt-1 text-xs font-medium text-bad">▲ Over budget · {pct}% used</div>
+            )}
             {r.sub && <div className="mt-0.5 text-xs text-ink-3">{r.sub}</div>}
           </li>
         );

@@ -1,36 +1,49 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Ledgerly — shared expense tracker
 
-## Getting Started
+Record, organize and monitor spending in one place — for individuals, families, businesses and organizations.
 
-First, run the development server:
+- **Shared workspaces** (personal / family / business / organization) with roles: owner, admin, member, viewer. Invite people with expiring links.
+- **Transactions** with categories, payment method, notes, filters, search and CSV export.
+- **Permanent history.** Transactions are never deleted: corrections create a new version (with a required reason), voids are recorded, and every version is kept. The activity log is append-only. Both are enforced by SQLite triggers, not just app code.
+- **Bills & reminders.** Schedule one-time or recurring payments (weekly → yearly) with a reminder window and a responsible person. Every member gets in-app reminders (plus optional desktop alerts) before the due date, on the day, and every 3 days while overdue. "Mark paid" records the transaction and rolls the bill to its next due date.
+- **Budgets & dashboard.** Monthly budgets per category, spend vs. budget, 6-month trend, upcoming/overdue payments, and "who spent what" for shared workspaces.
+
+## Run it
+
+Requires **Node.js 22.13+** (uses the built-in `node:sqlite`; developed on Node 26).
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev        # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Sign up, create a workspace, and you're in. Data is stored in `data/expense-tracker.db` (git-ignored).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Configuration
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Variable | Purpose |
+|---|---|
+| `DATABASE_PATH` | SQLite file location (default `./data/expense-tracker.db`) |
+| `CRON_SECRET` | Enables `GET /api/cron/reminders` (send `Authorization: Bearer <secret>`) |
 
-## Learn More
+Reminders are generated while people use the app (throttled to once a minute). To make them timely even when nobody is signed in, call the cron endpoint on a schedule, e.g. hourly:
 
-To learn more about Next.js, take a look at the following resources:
+```bash
+curl -H "Authorization: Bearer $CRON_SECRET" https://your-host/api/cron/reminders
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Project layout
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```
+src/lib/db.ts          schema, permanence triggers, connection
+src/lib/ledger.ts      create / edit / void transactions (writes revisions + activity)
+src/lib/reminders.ts   reminder generation (idempotent)
+src/lib/workspace.ts   active workspace + role permissions
+src/lib/queries.ts     read models for pages
+src/app/actions/       server actions (auth, workspace, transactions, bills, categories)
+src/app/(app)/         signed-in pages
+```
 
-## Deploy on Vercel
+## Deployment note
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+SQLite on local disk suits a single server (a VPS, a home server, Docker with a volume). Serverless hosts such as Vercel have no persistent disk, so deploying there means moving the data layer to a hosted Postgres; the SQL is kept in `src/lib` so that swap stays contained.
