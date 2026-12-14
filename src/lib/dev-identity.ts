@@ -3,8 +3,10 @@
  * one of these seeded users from the "Act as" page. They are created by
  * `npm run seed:dev`.
  *
- * Enabled only when ALLOW_DEV_IDENTITY=true and never in Vercel Production
- * (next.config.ts also refuses to build production with it set).
+ * Enabled only when ALLOW_DEV_IDENTITY=true. Until launch this is also allowed
+ * on Vercel Production, but next.config.ts refuses to build Production with it
+ * unless the site is verifiably behind Vercel Authentication.
+ * REMOVE FROM PRODUCTION AT GO-LIVE (MILESTONES.md, Stage C).
  */
 export const DEV_USERS = [
   { email: "owner@ledgerly.test", name: "Grace Wanjiru", role: "owner" },
@@ -16,7 +18,7 @@ export const DEV_USERS = [
 ] as const;
 
 export function isDevIdentityEnabled(): boolean {
-  return process.env.ALLOW_DEV_IDENTITY === "true" && process.env.VERCEL_ENV !== "production";
+  return process.env.ALLOW_DEV_IDENTITY === "true";
 }
 
 /** Where signed-out visitors are sent. Becomes /login in Milestone 14. */

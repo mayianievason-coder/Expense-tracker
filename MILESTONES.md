@@ -6,13 +6,21 @@ Rule for the whole plan: **features first, sign-in/sign-up last.** Until Milesto
 Update the status column as you go: `Not started` → `In progress` → `In test` → `Done`.
 A milestone is **Done** only when every item in its **Test gate** passes. Do not start the next milestone before that.
 
+> **⚠ Launch reminder — "Act as" is ON in Production until go-live.**
+> Decided 14 Dec 2026: the dev "Act as" sign-in runs on the production site while the whole site is behind Vercel login. The build refuses to deploy if the site is publicly reachable, but before launch you must:
+> 1. Delete `ALLOW_DEV_IDENTITY` and `DEV_USER_PASSWORD` from the Vercel **Production** environment.
+> 2. Delete the six `@ledgerly.test` users from the production Supabase project (or never seed it).
+> 3. Only then turn Vercel login protection off for production.
+>
+> This is also step 1 of [Stage C — Go-live](#stage-c--go-live-after-milestone-14).
+
 ---
 
 ## Status board
 
 | # | Milestone | Covers brief items | Status |
 |---|-----------|--------------------|--------|
-| 0 | Foundation: Supabase + Vercel, dev identity, test harness, design rules | — | In progress — waiting on Supabase keys |
+| 0 | Foundation: Supabase + Vercel, dev identity, test harness, design rules | — | In progress — migrations applied, demo seeded, 18/18 browser checks pass; Vercel env vars pending |
 | 1 | Workspaces, members & roles | 1, 2 | Prototype exists (SQLite) — port |
 | 2 | Expenses, payment methods, currencies & audit trail | 7, 9 | Prototype exists — port + extend |
 | 3 | Categories, tags & budgets | 5 | Prototype exists — port + extend |
@@ -502,6 +510,7 @@ npm run e2e                         # browser tests (Playwright) against local o
 
 ### Stage C — Go-live (after Milestone 14)
 
+- [ ] **FIRST: switch off "Act as" in Production.** Delete `ALLOW_DEV_IDENTITY` and `DEV_USER_PASSWORD` from Vercel Production, remove the `@ledgerly.test` users from the production database, and confirm `/dev-login` returns 404 on production. Only after that, turn Vercel login protection off for production.
 - [ ] Custom domain on Vercel with HTTPS (automatic); `www` redirect chosen
 - [ ] Email DNS: SPF, DKIM and DMARC for the sending domain (auth and reminder emails)
 - [ ] Supabase prod: Pro plan, PITR enabled, Security Advisor clean, connection pooling on
