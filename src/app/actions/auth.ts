@@ -23,7 +23,10 @@ export async function actAs(formData: FormData) {
   const { error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) redirect(`${SIGN_IN_PATH}?error=${encodeURIComponent(error.message)}`);
   (await cookies()).delete(WORKSPACE_COOKIE);
-  redirect("/dashboard");
+  const next = str(formData, "next");
+  // Only same-site paths, so a crafted link can't bounce people elsewhere.
+  // ("/\evil.com" is treated like "//evil.com" by browsers.)
+  redirect(/^\/(?![/\\])/.test(next) ? next : "/dashboard");
 }
 
 export async function signOut() {

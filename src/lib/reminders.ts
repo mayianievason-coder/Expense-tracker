@@ -1,6 +1,6 @@
 import "server-only";
 import { createAdminClient } from "./supabase/admin";
-import { addDays, today } from "./dates";
+import { addDays, todayIn } from "./dates";
 import { formatDate } from "./format";
 import { reminderFor } from "./reminder-text";
 
@@ -12,28 +12,34 @@ type DueBill = {
   next_due_on: string;
   remind_days_before: number;
   assignee_id: string | null;
-  workspace: { name: string; currency: string };
+  workspace: { name: string; currency: string; timezone: string };
 };
 
 /**
  * Create in-app reminders for every bill inside its reminder window, due
- * today, or overdue. Idempotent: each (bill, due date, stage, user) gets at
- * most one notification (unique dedupe_key).
+ * today, or overdue, judged by "today" in each workspace's own timezone.
+ * Idempotent: each (bill, due date, stage, user) gets at most one
+ * notification (unique dedupe_key). Archived workspaces are skipped.
  *
  * Runs with the service role because it works across all workspaces.
  */
-export async function generateReminders(onDate: string = today()): Promise<number> {
+export async function generateReminders(now: Date = new Date()): Promise<number> {
   const admin = createAdminClient();
   const { data: bills, error } = await admin
     .from("bills")
-    .select("id, workspace_id, name, amount_minor, next_due_on, remind_days_before, assignee_id, workspace:workspaces!inner(name, currency)")
+    .select(
+      "id, workspace_id, name, amount_minor, next_due_on, remind_days_before, assignee_id, " +
+        "workspace:workspaces!inner(name, currency, timezone, archived_at)",
+    )
     .eq("active", true)
-    .lte("next_due_on", addDays(onDate, 60)); // max reminder window
+    .is("workspace.archived_at", null)
+    // Max reminder window is 60 days; +1 covers timezones ahead of UTC.
+    .lte("next_due_on", addDays(todayIn("UTC", now), 61));
   if (error) throw error;
 
   const rows = [];
   for (const bill of bills as unknown as DueBill[]) {
-    const r = reminderFor(bill, bill.workspace.currency, onDate);
+    const r = reminderFor(bill, bill.workspace.currency, todayIn(bill.workspace.timezone, now));
     if (!r) continue;
     const { data: members, error: mErr } = await admin.from("memberships").select("user_id").eq("workspace_id", bill.workspace_id);
     if (mErr) throw mErr;

@@ -285,6 +285,28 @@ export async function listAudit(
   return unwrap(await q.order("seq", { ascending: false }).limit(opts.limit ?? 50)) as unknown as AuditRow[];
 }
 
+/**
+ * Display names for everyone referenced by these audit rows: current members
+ * plus former ones (RLS lets members see people who acted in, or were
+ * members of, their workspace).
+ */
+export async function namesForAudit(workspaceId: string, rows: AuditRow[]): Promise<Map<string, string>> {
+  const members = await getMembers(workspaceId);
+  const names = new Map(members.map((m) => [m.id, m.name]));
+  const referenced = new Set<string>();
+  for (const r of rows) {
+    if (r.actor_id) referenced.add(r.actor_id);
+    if (r.entity_type === "memberships" && r.entity_id) referenced.add(r.entity_id);
+  }
+  const missing = [...referenced].filter((id) => !names.has(id));
+  if (missing.length) {
+    const supabase = await createClient();
+    const { data } = await supabase.from("profiles").select("id, name").in("id", missing);
+    for (const p of data ?? []) names.set(p.id, p.name);
+  }
+  return names;
+}
+
 export type Notification = {
   id: string;
   kind: string;

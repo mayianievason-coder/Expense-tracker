@@ -1,5 +1,5 @@
 import { can, requireContext } from "@/lib/workspace";
-import { monthEnd, monthLabel, monthStart, today } from "@/lib/dates";
+import { monthEnd, monthLabel, monthStart } from "@/lib/dates";
 import { centsToInput } from "@/lib/format";
 import { getCategories, spendByCategory } from "@/lib/queries";
 import { setCategoryArchived } from "@/app/actions/categories";
@@ -10,12 +10,12 @@ import { Card, CategoryDot, Money, PageHeader } from "@/components/ui";
 export const metadata = { title: "Budgets" };
 
 export default async function CategoriesPage() {
-  const { workspace } = await requireContext();
+  const { workspace, today } = await requireContext();
   const [categories, spendRows] = await Promise.all([
     getCategories(workspace.id, true),
-    spendByCategory(workspace.id, monthStart(today()), monthEnd(monthStart(today()))),
+    spendByCategory(workspace.id, monthStart(today), monthEnd(monthStart(today))),
   ]);
-  const from = monthStart(today());
+  const from = monthStart(today);
   const spend = new Map(spendRows.map((s) => [s.id, Number(s.total)]));
   const canManage = can(workspace.role, "category:manage");
   const live = categories.filter((c) => !c.archived);

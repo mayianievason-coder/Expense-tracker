@@ -13,7 +13,7 @@ export const metadata = { title: "Scheduled payment" };
 
 export default async function BillPage({ params }: PageProps<"/bills/[id]">) {
   const { id } = await params;
-  const { workspace } = await requireContext();
+  const { workspace, today } = await requireContext();
   const bill = await getBill(workspace.id, id);
   if (!bill) notFound();
   const [payments, categories, members] = await Promise.all([
@@ -30,7 +30,7 @@ export default async function BillPage({ params }: PageProps<"/bills/[id]">) {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-semibold tracking-tight">{bill.name}</h1>
-            {bill.active ? <DueBadge dueOn={bill.next_due_on} /> : <Badge>Stopped</Badge>}
+            {bill.active ? <DueBadge dueOn={bill.next_due_on} today={today} /> : <Badge>Stopped</Badge>}
           </div>
           <p className="text-sm text-ink-2">
             {RECURRENCE_LABELS[bill.recurrence]} · next due {formatDate(bill.next_due_on)} · added by {bill.creator.name}

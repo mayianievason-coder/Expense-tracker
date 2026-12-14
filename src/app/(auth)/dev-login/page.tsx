@@ -10,7 +10,7 @@ export const metadata = { title: "Act as a test user" };
 
 export default async function DevLoginPage({ searchParams }: PageProps<"/dev-login">) {
   if (!isDevIdentityEnabled()) notFound();
-  const { error } = await searchParams;
+  const { error, next } = await searchParams;
   const current = await getCurrentUser();
 
   return (
@@ -31,6 +31,7 @@ export default async function DevLoginPage({ searchParams }: PageProps<"/dev-log
           <li key={u.email}>
             <form action={actAs}>
               <input type="hidden" name="email" value={u.email} />
+              {typeof next === "string" && <input type="hidden" name="next" value={next} />}
               <SubmitButton
                 className={`btn w-full justify-between ${current?.email === u.email ? "btn-primary" : "btn-secondary"}`}
                 pendingText="Signing in…"

@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  createContext, startTransition, useActionState, useContext, useEffect, useRef, useState,
+  createContext, startTransition, useActionState, useContext, useEffect, useRef, useState, useSyncExternalStore,
   type FormHTMLAttributes, type ReactNode, type Ref,
 } from "react";
 import { useFormStatus } from "react-dom";
@@ -10,7 +10,7 @@ import type { Category, Member } from "@/lib/queries";
 import { CATEGORY_COLORS, PAYMENT_METHODS, WORKSPACE_TYPES } from "@/lib/constants";
 import { CURRENCIES as CURRENCIES_LIST } from "@/lib/format";
 import { RECURRENCE_LABELS, today } from "@/lib/dates";
-import { createWorkspaceAction, createInvite, updateWorkspace } from "@/app/actions/workspace";
+import { createWorkspaceAction, createInvite, transferOwnership, updateWorkspace } from "@/app/actions/workspace";
 import { createTransactionAction, editTransactionAction, setStatusAction } from "@/app/actions/transactions";
 import { payBill, saveBill } from "@/app/actions/bills";
 import { saveCategory } from "@/app/actions/categories";
@@ -79,7 +79,46 @@ function ActionForm({ action, pending, ref, children, ...rest }: Omit<FormHTMLAt
 
 // ---------- workspaces ----------
 
-export function CreateWorkspaceForm({ defaultName }: { defaultName?: string }) {
+const MONTHS = Array.from({ length: 12 }, (_, i) =>
+  new Date(2000, i, 1).toLocaleDateString(undefined, { month: "long" }),
+);
+
+const subscribeNever = () => () => {};
+
+/**
+ * Timezone + financial-year fields. When no timezone is given (a new
+ * workspace), it defaults to the browser's own timezone after hydration.
+ */
+function TimeZoneAndYearFields({ timezones, timezone, fiscalYearStart, err }: {
+  timezones: string[];
+  timezone?: string;
+  fiscalYearStart?: number;
+  err: (name: string) => string | undefined;
+}) {
+  const browserTz = useSyncExternalStore(
+    subscribeNever,
+    () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+    () => "UTC",
+  );
+  const [chosen, setChosen] = useState<string | null>(null);
+  const value = chosen ?? timezone ?? (timezones.includes(browserTz) ? browserTz : "UTC");
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <Field label="Timezone" name="timezone" error={err("timezone")} hint="Decides when “today”, “due tomorrow” and reminders roll over.">
+        <select id="timezone" name="timezone" className="input" value={value} onChange={(e) => setChosen(e.target.value)}>
+          {timezones.map((tz) => <option key={tz} value={tz}>{tz.replaceAll("_", " ")}</option>)}
+        </select>
+      </Field>
+      <Field label="Financial year starts in" name="fiscal_year_start" error={err("fiscal_year_start")} hint="Used for quarterly and yearly budgets and reports.">
+        <select id="fiscal_year_start" name="fiscal_year_start" className="input" defaultValue={String(fiscalYearStart ?? 1)}>
+          {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+        </select>
+      </Field>
+    </div>
+  );
+}
+
+export function CreateWorkspaceForm({ defaultName, timezones }: { defaultName?: string; timezones: string[] }) {
   const { state, formAction, pending, err, invalid } = useForm(createWorkspaceAction);
   const [type, setType] = useState("personal");
   return (
@@ -111,27 +150,65 @@ export function CreateWorkspaceForm({ defaultName }: { defaultName?: string }) {
           {CURRENCIES_LIST.map((c) => <option key={c}>{c}</option>)}
         </select>
       </Field>
+      <TimeZoneAndYearFields timezones={timezones} err={err} />
       <SubmitButton pendingText="Creating…">Create workspace</SubmitButton>
     </ActionForm>
   );
 }
 
-export function WorkspaceSettingsForm({ name, currency, disabled }: { name: string; currency: string; disabled: boolean }) {
+export function WorkspaceSettingsForm({ workspace, timezones, disabled }: {
+  workspace: { name: string; currency: string; timezone: string; fiscal_year_start: number };
+  timezones: string[];
+  disabled: boolean;
+}) {
   const { state, formAction, pending, err, invalid } = useForm(updateWorkspace);
   return (
-    <ActionForm action={formAction} pending={pending} className="flex max-w-md flex-col gap-4">
+    <ActionForm action={formAction} pending={pending} className="flex max-w-xl flex-col gap-4">
       <Messages state={state} />
       <fieldset disabled={disabled} className="flex flex-col gap-4">
-        <Field label="Workspace name" name="name" error={err("name")}>
-          <input id="name" name="name" className="input" defaultValue={name} required {...invalid("name")} />
-        </Field>
-        <Field label="Currency" name="currency" error={err("currency")} hint="Changing currency relabels amounts; it does not convert them.">
-          <select id="currency" name="currency" className="input" defaultValue={currency}>
-            {CURRENCIES_LIST.map((c) => <option key={c}>{c}</option>)}
-          </select>
-        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Workspace name" name="name" error={err("name")}>
+            <input id="name" name="name" className="input" defaultValue={workspace.name} required {...invalid("name")} />
+          </Field>
+          <Field label="Currency" name="currency" error={err("currency")} hint="Changing currency relabels amounts; it does not convert them.">
+            <select id="currency" name="currency" className="input" defaultValue={workspace.currency}>
+              {CURRENCIES_LIST.map((c) => <option key={c}>{c}</option>)}
+            </select>
+          </Field>
+        </div>
+        <TimeZoneAndYearFields timezones={timezones} timezone={workspace.timezone} fiscalYearStart={workspace.fiscal_year_start} err={err} />
         {!disabled && <div><SubmitButton pendingText="Saving…">Save settings</SubmitButton></div>}
       </fieldset>
+    </ActionForm>
+  );
+}
+
+export function TransferOwnershipForm({ candidates }: { candidates: { id: string; name: string; role: string }[] }) {
+  const { state, formAction, pending, err } = useForm(transferOwnership);
+  const [confirming, setConfirming] = useState(false);
+  if (candidates.length === 0) {
+    return <p className="text-sm text-ink-2">Invite someone first. Ownership can only go to an existing member.</p>;
+  }
+  return (
+    <ActionForm action={formAction} pending={pending} className="flex flex-col gap-3">
+      <Messages state={state} />
+      <div className="flex flex-wrap items-end gap-2">
+        <Field label="New owner" name="userId" error={err("userId")}>
+          <select id="userId" name="userId" className="input" defaultValue="">
+            <option value="" disabled>Choose a member</option>
+            {candidates.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.role})</option>)}
+          </select>
+        </Field>
+        {confirming ? (
+          <>
+            <SubmitButton className="btn btn-danger" pendingText="Transferring…">Yes, transfer ownership</SubmitButton>
+            <button type="button" className="btn btn-ghost" onClick={() => setConfirming(false)}>Cancel</button>
+          </>
+        ) : (
+          <button type="button" className="btn btn-secondary" onClick={() => setConfirming(true)}>Transfer…</button>
+        )}
+      </div>
+      <p className="text-xs text-ink-3">You&apos;ll become an admin. Only the new owner can change roles or settings after this.</p>
     </ActionForm>
   );
 }

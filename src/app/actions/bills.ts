@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { isValidISODate, today, RECURRENCE_LABELS, type Recurrence } from "@/lib/dates";
+import { isValidISODate, RECURRENCE_LABELS, type Recurrence } from "@/lib/dates";
 import { parseAmountToCents } from "@/lib/format";
 import { PAYMENT_METHODS } from "@/lib/constants";
 import { generateReminders } from "@/lib/reminders";
@@ -54,10 +54,10 @@ export async function saveBill(_: ActionState, formData: FormData): Promise<Acti
 
 export async function payBill(_: ActionState, formData: FormData): Promise<ActionState> {
   try {
-    await requirePermission("bill:pay");
+    const { today } = await requirePermission("bill:pay");
     const amount = parseAmountToCents(str(formData, "amount"));
     if (amount === null) return { fieldErrors: { amount: "Enter the amount actually paid." } };
-    const paidOn = str(formData, "paid_on") || today();
+    const paidOn = str(formData, "paid_on") || today;
     if (!isValidISODate(paidOn)) return { fieldErrors: { paid_on: "Pick a valid date." } };
     const method = str(formData, "method");
     if (!(PAYMENT_METHODS as readonly string[]).includes(method)) return { fieldErrors: { method: "Choose a payment method." } };

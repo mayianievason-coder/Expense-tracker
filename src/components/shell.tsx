@@ -26,12 +26,13 @@ function Icon({ d, className = "size-4" }: { d: string; className?: string }) {
 
 type WorkspaceOption = { id: string; name: string; role: string };
 
-export function AppShell({ user, workspace, workspaces, unread, devIdentity, children }: {
+export function AppShell({ user, workspace, workspaces, unread, devIdentity, canAddExpense, children }: {
   user: { name: string; email: string };
   workspace: WorkspaceOption & { type: string };
   workspaces: WorkspaceOption[];
   unread: number;
   devIdentity: boolean;
+  canAddExpense: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -97,9 +98,11 @@ export function AppShell({ user, workspace, workspaces, unread, devIdentity, chi
           </button>
           <div className="min-w-0 truncate text-sm text-ink-2 lg:hidden">{workspace.name}</div>
           <div className="ml-auto flex items-center gap-2">
-            <Link href="/transactions/new" className="btn btn-primary btn-sm">
-              <Icon d="M12 5v14M5 12h14" /> <span className="hidden sm:inline">Add expense</span>
-            </Link>
+            {canAddExpense && (
+              <Link href="/transactions/new" className="btn btn-primary btn-sm">
+                <Icon d="M12 5v14M5 12h14" /> <span className="hidden sm:inline">Add expense</span>
+              </Link>
+            )}
             <NotificationBell initialUnread={unread} />
           </div>
         </header>

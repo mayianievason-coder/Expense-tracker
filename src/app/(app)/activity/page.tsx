@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireContext } from "@/lib/workspace";
 import { formatDateTime } from "@/lib/format";
-import { getMembers, listAudit } from "@/lib/queries";
+import { listAudit, namesForAudit } from "@/lib/queries";
 import { describeAudit } from "@/lib/audit";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
 
@@ -25,11 +25,8 @@ export default async function ActivityPage({ searchParams }: PageProps<"/activit
   const sp = await searchParams;
   const type = typeof sp.type === "string" && TYPES.some((t) => t.value === sp.type) ? sp.type : "";
   const before = typeof sp.before === "string" && /^\d+$/.test(sp.before) ? Number(sp.before) : undefined;
-  const [rows, members] = await Promise.all([
-    listAudit(workspace.id, { limit: PAGE, before, type: type || undefined }),
-    getMembers(workspace.id),
-  ]);
-  const names = new Map(members.map((m) => [m.id, m.name]));
+  const rows = await listAudit(workspace.id, { limit: PAGE, before, type: type || undefined });
+  const names = await namesForAudit(workspace.id, rows);
 
   return (
     <>

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { can, requireContext } from "@/lib/workspace";
-import { addDays, RECURRENCE_LABELS, today } from "@/lib/dates";
+import { addDays, RECURRENCE_LABELS } from "@/lib/dates";
 import { centsToInput, formatDate } from "@/lib/format";
 import { getCategories, getMembers, listBills, type Bill } from "@/lib/queries";
 import { setBillActive } from "@/app/actions/bills";
@@ -11,7 +11,7 @@ import { DueBadge } from "@/components/bill-status";
 export const metadata = { title: "Bills & reminders" };
 
 export default async function BillsPage() {
-  const { workspace } = await requireContext();
+  const { workspace, today } = await requireContext();
   const [active, stopped, categories, members] = await Promise.all([
     listBills(workspace.id, true),
     listBills(workspace.id, false),
@@ -20,7 +20,7 @@ export default async function BillsPage() {
   ]);
   const canManage = can(workspace.role, "bill:manage");
   const canPay = can(workspace.role, "bill:pay");
-  const t = today();
+  const t = today;
   const groups: { title: string; bills: Bill[] }[] = [
     { title: "Overdue", bills: active.filter((b) => b.next_due_on < t) },
     { title: "Due in the next 30 days", bills: active.filter((b) => b.next_due_on >= t && b.next_due_on <= addDays(t, 30)) },
@@ -62,7 +62,7 @@ export default async function BillsPage() {
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <Link href={`/bills/${b.id}`} className="font-medium hover:underline">{b.name}</Link>
-                        <DueBadge dueOn={b.next_due_on} />
+                        <DueBadge dueOn={b.next_due_on} today={today} />
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-3">
                         <span>Due {formatDate(b.next_due_on)}</span>

@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { requireContext } from "@/lib/workspace";
-import { addDays, addMonths, monthEnd, monthLabel, monthStart, today } from "@/lib/dates";
+import { addDays, addMonths, monthEnd, monthLabel, monthStart } from "@/lib/dates";
 import { formatDate, formatMoney, timeAgo } from "@/lib/format";
 import {
-  getCategories, getMembers, listAudit, monthlyTotals, spendByCategory, spendByMember, sumExpenses, upcomingBills,
+  getCategories, getMembers, listAudit, monthlyTotals, namesForAudit, spendByCategory, spendByMember, sumExpenses, upcomingBills,
 } from "@/lib/queries";
 import { describeAudit } from "@/lib/audit";
 import { Card, EmptyState, Money, PageHeader, Stat } from "@/components/ui";
@@ -14,12 +14,12 @@ import { DueBadge } from "@/components/bill-status";
 export const metadata = { title: "Dashboard" };
 
 export default async function DashboardPage({ searchParams }: PageProps<"/dashboard">) {
-  const { workspace } = await requireContext();
+  const { workspace, today } = await requireContext();
   const { month } = await searchParams;
-  const anchor = typeof month === "string" && /^\d{4}-\d{2}$/.test(month) ? `${month}-01` : monthStart(today());
+  const anchor = typeof month === "string" && /^\d{4}-\d{2}$/.test(month) ? `${month}-01` : monthStart(today);
   const from = monthStart(anchor);
   const to = monthEnd(anchor);
-  const isCurrentMonth = from === monthStart(today());
+  const isCurrentMonth = from === monthStart(today);
   const cur = workspace.currency;
 
   // Independent reads run in parallel.
@@ -31,14 +31,14 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
     getMembers(workspace.id),
     spendByMember(workspace.id, from, to),
     monthlyTotals(workspace.id, anchor, 6),
-    upcomingBills(workspace.id, addDays(today(), 30)),
+    upcomingBills(workspace.id, addDays(today, 30)),
     listAudit(workspace.id, { limit: 8 }),
   ]);
   const totalBudget = categories.reduce((s, c) => s + (c.monthly_budget_minor ?? 0), 0);
   const budgetedSpend = byCategory.filter((c) => c.budget).reduce((s, c) => s + Number(c.total), 0);
-  const overdue = upcoming.filter((b) => b.next_due_on < today());
-  const dueSoon = upcoming.filter((b) => b.next_due_on >= today() && b.next_due_on <= addDays(today(), 14));
-  const names = new Map(members.map((m) => [m.id, m.name]));
+  const overdue = upcoming.filter((b) => b.next_due_on < today);
+  const dueSoon = upcoming.filter((b) => b.next_due_on >= today && b.next_due_on <= addDays(today, 14));
+  const names = await namesForAudit(workspace.id, audit);
   const activity = audit.map((a) => ({ ...a, ...describeAudit(a, workspace.currency, names) }));
 
   const change = prev.total > 0 ? Math.round(((spent.total - prev.total) / prev.total) * 100) : null;
@@ -118,7 +118,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1">
                     <Money cents={b.amount_minor} currency={cur} className="text-sm font-medium" />
-                    <DueBadge dueOn={b.next_due_on} />
+                    <DueBadge dueOn={b.next_due_on} today={today} />
                   </div>
                 </li>
               ))}

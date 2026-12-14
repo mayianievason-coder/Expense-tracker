@@ -1,5 +1,5 @@
 import { AppShell } from "@/components/shell";
-import { requireContext } from "@/lib/workspace";
+import { can, requireContext } from "@/lib/workspace";
 import { unreadCount } from "@/lib/queries";
 import { maybeGenerateReminders } from "@/lib/reminders";
 import { isDevIdentityEnabled } from "@/lib/dev-identity";
@@ -14,6 +14,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       workspaces={workspaces.map((w) => ({ id: w.id, name: w.name, role: w.role }))}
       unread={await unreadCount(user.id)}
       devIdentity={isDevIdentityEnabled()}
+      canAddExpense={can(workspace.role, "expense:create")}
     >
       {children}
     </AppShell>

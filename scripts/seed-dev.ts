@@ -27,6 +27,7 @@ const password = env("DEV_USER_PASSWORD");
 const admin = createClient(url, env("SUPABASE_SECRET_KEY"), { auth: { persistSession: false, autoRefreshToken: false } });
 
 type DevRole = (typeof DEV_USERS)[number]["role"];
+const TIMEZONE = "Africa/Nairobi";
 
 async function ensureUsers(): Promise<Record<DevRole, string>> {
   const { data, error } = await admin.auth.admin.listUsers({ perPage: 1000 });
@@ -66,8 +67,14 @@ async function ensureWorkspace(client: SupabaseClient, userId: string, name: str
     .eq("user_id", userId);
   if (error) throw error;
   const found = (data as unknown as { workspace: { id: string; name: string } }[]).find((m) => m.workspace.name === name);
-  if (found) return { id: found.workspace.id, created: false };
-  const { data: id, error: e } = await client.rpc("create_workspace", { p_name: name, p_type: type, p_currency: currency });
+  if (found) {
+    // Workspaces seeded before timezones existed default to UTC.
+    await client.from("workspaces").update({ timezone: TIMEZONE }).eq("id", found.workspace.id).eq("timezone", "UTC");
+    return { id: found.workspace.id, created: false };
+  }
+  const { data: id, error: e } = await client.rpc("create_workspace", {
+    p_name: name, p_type: type, p_currency: currency, p_timezone: TIMEZONE, p_fiscal_year_start: 1,
+  });
   if (e) throw e;
   console.log(`  created workspace "${name}"`);
   return { id: id as string, created: true };

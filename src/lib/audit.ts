@@ -98,9 +98,14 @@ export function describeAudit(row: AuditInput, currency: string, names: Map<stri
 
     case "workspaces": {
       if (action === "insert") return { summary: `created the workspace "${s(nw, "name")}"` };
+      if (changed(o, nw, "archived_at")) {
+        return { summary: nw?.archived_at ? "archived the workspace (now read-only)" : "restored the workspace from the archive" };
+      }
       const parts: string[] = [];
       if (changed(o, nw, "name")) parts.push(`name "${s(o, "name")}" → "${s(nw, "name")}"`);
       if (changed(o, nw, "currency")) parts.push(`currency ${s(o, "currency")} → ${s(nw, "currency")}`);
+      if (changed(o, nw, "timezone")) parts.push(`timezone ${s(o, "timezone")} → ${s(nw, "timezone")}`);
+      if (changed(o, nw, "fiscal_year_start")) parts.push(`financial year now starts in month ${s(nw, "fiscal_year_start")}`);
       return { summary: `updated workspace settings${parts.length ? ` (${parts.join("; ")})` : ""}` };
     }
 

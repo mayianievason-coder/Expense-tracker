@@ -12,8 +12,18 @@ export function parseISODate(s: string): Date {
   return new Date(y, m - 1, d);
 }
 
+/** Today in the current runtime's timezone. Use in the browser (form defaults). */
 export function today(): string {
   return toISODate(new Date());
+}
+
+/**
+ * Today's date in an IANA timezone, e.g. "Africa/Nairobi". Use on the server:
+ * Vercel runs in UTC, so a Nairobi workspace's "today" starts 3 hours earlier.
+ */
+export function todayIn(timeZone: string, now: Date = new Date()): string {
+  // en-CA formats as YYYY-MM-DD.
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
 export function isValidISODate(s: unknown): s is string {
@@ -78,4 +88,20 @@ export function nextOccurrence(iso: string, recurrence: Recurrence): string | nu
     case "yearly":
       return addMonths(iso, 12);
   }
+}
+
+/** True for IANA timezone names the runtime knows, e.g. "Africa/Nairobi". */
+export function isValidTimeZone(tz: string): boolean {
+  if (!tz) return false;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** IANA timezones for pickers, UTC first. Built on the server so the list is stable. */
+export function listTimeZones(): string[] {
+  return ["UTC", ...Intl.supportedValuesOf("timeZone").filter((tz) => tz !== "UTC")];
 }

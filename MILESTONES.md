@@ -20,8 +20,8 @@ A milestone is **Done** only when every item in its **Test gate** passes. Do not
 
 | # | Milestone | Covers brief items | Status |
 |---|-----------|--------------------|--------|
-| 0 | Foundation: Supabase + Vercel, dev identity, test harness, design rules | — | In progress — migrations applied, demo seeded, 18/18 browser checks pass; Vercel env vars pending |
-| 1 | Workspaces, members & roles | 1, 2 | Prototype exists (SQLite) — port |
+| 0 | Foundation: Supabase + Vercel, dev identity, test harness, design rules | — | Done — deployed to Vercel on Supabase; 18/18 browser checks |
+| 1 | Workspaces, members & roles | 1, 2 | In test — 175 automated + 6 browser tests pass; manual walkthrough on the deployment pending |
 | 2 | Expenses, payment methods, currencies & audit trail | 7, 9 | Prototype exists — port + extend |
 | 3 | Categories, tags & budgets | 5 | Prototype exists — port + extend |
 | 4 | Receipts & attachments | 4 | Not started |
@@ -93,9 +93,9 @@ npm run e2e                         # browser tests (Playwright) against local o
 
 **Build checklist**
 - [x] Push the repo to GitHub, import it into Vercel, and enable **Deployment Protection** (done for all deployments until launch)
-- [ ] Connect Supabase to Vercel: add the project keys as Vercel environment variables (the project lives in a separate Supabase account, so this is done by hand rather than through the Marketplace integration)
+- [x] Connect Supabase to Vercel: add the project keys as Vercel environment variables (the project lives in a separate Supabase account, so this is done by hand rather than through the Marketplace integration)
 - [x] `npx supabase init`; all schema in `supabase/migrations/*.sql`. **Changed:** no Docker on this machine, so development uses a hosted Supabase project and database tests run in PGlite (in-process Postgres) instead of `supabase start` + pgTAP
-- [ ] One Supabase project for development and previews now; the production project (Pro plan) is created at go-live
+- [x] One Supabase project for development and previews now; the production project (Pro plan) is created at go-live
 - [x] Seed script (`npm run seed:dev`) creates the six test users through the Admin API plus a demo household
 - [x] **Dev identity switcher:** a dev-only "Act as" menu. It calls `signInWithPassword` server-side for a seeded user, so sessions and RLS are real from day one
   - [x] Enabled only when `ALLOW_DEV_IDENTITY=true`; the build **fails** if that flag is set in Production
@@ -129,25 +129,25 @@ npm run e2e                         # browser tests (Playwright) against local o
 **Goal:** One person belongs to several workspaces (personal, family, employer). They switch between them, and each has its own members, settings and data. Five roles control who can do what.
 
 **Build checklist**
-- [ ] Workspace types: personal, family, business, organization. Each has a name, default currency, timezone and fiscal-year start
-- [ ] Workspace switcher remembers the last workspace used; reminder links deep-link into the right workspace
-- [ ] Roles, with the permission matrix defined once in code and once in SQL policies:
-  - [ ] **Owner**: everything, including deleting the workspace and transferring ownership
-  - [ ] **Admin**: manage members, categories, budgets and bills; edit any expense
-  - [ ] **Approver**: review, approve and reject expenses (behavior arrives in M5)
-  - [ ] **Member**: add expenses and edit their own drafts; view shared data
-  - [ ] **Viewer**: read-only (auditors, board members)
-- [ ] Members page: change role, remove member (their history stays); never fewer than one owner
-- [ ] Invites stored as records (role, expiry, revoke). Accept them as a seeded user; email delivery comes in M9/M14
-- [ ] Workspace settings page
+- [x] Workspace types: personal, family, business, organization. Each has a name, default currency, timezone and fiscal-year start
+- [x] Workspace switcher remembers the last workspace used; reminder links deep-link into the right workspace
+- [x] Roles, with the permission matrix defined once in code and once in SQL policies:
+  - [x] **Owner**: everything, including transferring ownership. "Delete" is **archive**: the workspace becomes read-only and hidden, its history stays, and the owner can restore it
+  - [x] **Admin**: manage members, categories, budgets and bills; edit any expense
+  - [x] **Approver**: review, approve and reject expenses (behavior arrives in M5)
+  - [x] **Member**: add expenses and edit their own drafts; view shared data
+  - [x] **Viewer**: read-only (auditors, board members)
+- [x] Members page: change role, remove member (their history stays); never fewer than one owner
+- [x] Invites stored as records (role, expiry, revoke). Accept them as a seeded user; email delivery comes in M9/M14
+- [x] Workspace settings page
 
 **Test gate**
 - Automated
-  - [ ] pgTAP: for every table and every role, assert the allowed and denied select/insert/update/delete. Generate it as a matrix test, not by hand
-  - [ ] pgTAP: removing the last owner fails; demoting yourself as the last owner fails
-  - [ ] Unit: the permission matrix in TypeScript matches the SQL helper for all role/permission pairs
-  - [ ] E2E: owner creates a second workspace and switches; data stays separate
-- Manual
+  - [x] Database matrix (`tests/db/table-matrix.test.ts`): every table × every role × select/insert/update/delete checked against a written spec (40 cells). Runs in PGlite instead of pgTAP
+  - [x] Removing the last owner fails; demoting yourself as the last owner fails (`tests/db/security.test.ts`)
+  - [x] Unit: the permission matrix in TypeScript matches the SQL helper for all role/permission pairs
+  - [x] E2E (`tests/e2e/m1-workspaces.spec.ts`, `npm run e2e`): owner creates two workspaces and switches; data stays separate. Also automates manual steps 2–4 below, plus timezone settings and archive/restore
+- Manual (still worth doing once yourself on the deployment)
   1. As `owner@test`, create "Family" and "Acme Ltd". The switcher shows both, and each dashboard is empty and separate.
   2. Invite `viewer@test` as Viewer. As the viewer, accept: you see data, and there are no add/edit buttons anywhere.
   3. As `viewer@test`, call the API directly (browser devtools → `fetch` a server action, or the Supabase client with the viewer session) to insert an expense. It is **rejected by RLS**, not just hidden in the UI.

@@ -1,13 +1,17 @@
 import { redirect } from "next/navigation";
-import { CreateWorkspaceForm } from "@/components/forms";
+import { CreateWorkspaceForm, SubmitButton } from "@/components/forms";
 import { requireUser } from "@/lib/auth";
+import { listTimeZones } from "@/lib/dates";
 import { listWorkspaces } from "@/lib/workspace";
+import { restoreWorkspace } from "@/app/actions/workspace";
 
 export const metadata = { title: "Set up your workspace" };
 
 export default async function OnboardingPage() {
   const user = await requireUser();
-  if ((await listWorkspaces(user.id)).length > 0) redirect("/dashboard");
+  const all = await listWorkspaces(user.id);
+  if (all.some((w) => !w.archived_at)) redirect("/dashboard");
+  const restorable = all.filter((w) => w.archived_at && w.role === "owner");
   const first = user.name.split(" ")[0];
   return (
     <div className="flex min-h-screen items-center justify-center px-4 py-10">
@@ -17,7 +21,23 @@ export default async function OnboardingPage() {
           Create your first workspace. You can invite others to it later, and create more workspaces any time —
           for example one for your household and one for your business.
         </p>
-        <CreateWorkspaceForm defaultName={`${first}'s expenses`} />
+        {restorable.length > 0 && (
+          <div className="mb-6 rounded-lg border border-line bg-surface-2 p-3">
+            <p className="text-sm font-medium">Or restore an archived workspace</p>
+            <ul className="mt-2 flex flex-col gap-2">
+              {restorable.map((w) => (
+                <li key={w.id} className="flex items-center justify-between gap-2 text-sm">
+                  <span>{w.name}</span>
+                  <form action={restoreWorkspace}>
+                    <input type="hidden" name="workspaceId" value={w.id} />
+                    <SubmitButton className="btn btn-secondary btn-sm" pendingText="Restoring…">Restore</SubmitButton>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <CreateWorkspaceForm defaultName={`${first}'s expenses`} timezones={listTimeZones()} />
         <p className="mt-6 text-xs text-ink-3">Were you invited? Open the invite link you received to join an existing workspace instead.</p>
       </div>
     </div>

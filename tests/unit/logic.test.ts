@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { formatMoney, parseAmountToCents, parseTimestamp } from "@/lib/format";
-import { addMonths, isValidISODate, nextOccurrence } from "@/lib/dates";
+import { addMonths, isValidISODate, isValidTimeZone, nextOccurrence, todayIn } from "@/lib/dates";
 import { reminderFor } from "@/lib/reminder-text";
 import { describeAudit } from "@/lib/audit";
 
@@ -39,6 +39,18 @@ describe("dates", () => {
     expect(nextOccurrence("2026-11-30", "quarterly")).toBe("2027-02-28");
     expect(nextOccurrence("2028-02-29", "yearly")).toBe("2029-02-28");
     expect(nextOccurrence("2026-12-01", "once")).toBeNull();
+  });
+  test("today depends on the workspace timezone", () => {
+    // 22:30 UTC on 31 Dec is already New Year's Day in Nairobi (UTC+3).
+    const now = new Date("2026-12-31T22:30:00Z");
+    expect(todayIn("UTC", now)).toBe("2026-12-31");
+    expect(todayIn("Africa/Nairobi", now)).toBe("2027-01-01");
+    expect(todayIn("America/New_York", now)).toBe("2026-12-31");
+  });
+  test("timezone validation", () => {
+    expect(isValidTimeZone("Africa/Nairobi")).toBe(true);
+    expect(isValidTimeZone("Mars/Olympus_Mons")).toBe(false);
+    expect(isValidTimeZone("")).toBe(false);
   });
   test("date validation", () => {
     expect(isValidISODate("2026-02-29")).toBe(false);

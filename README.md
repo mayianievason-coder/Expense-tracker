@@ -25,6 +25,7 @@ npm run dev                    # http://localhost:3000 → "Act as" a test user
 npm test             # everything: unit + database tests
 npm run test:db      # database only: RLS, roles, permanence, invites, bills
 npm run typecheck
+npm run e2e          # browser tests against .env.local's Supabase (PW_CHANNEL=msedge to use Edge)
 npx eslint src tests scripts
 ```
 
