@@ -1,5 +1,5 @@
 export type WorkspaceType = "personal" | "family" | "business" | "organization";
-export type Role = "owner" | "admin" | "member" | "viewer";
+export type Role = "owner" | "admin" | "approver" | "member" | "viewer";
 
 export const WORKSPACE_TYPES: { value: WorkspaceType; label: string; hint: string }[] = [
   { value: "personal", label: "Personal", hint: "Just you" },
@@ -11,20 +11,22 @@ export const WORKSPACE_TYPES: { value: WorkspaceType; label: string; hint: strin
 export const ROLE_LABELS: Record<Role, string> = {
   owner: "Owner",
   admin: "Admin",
+  approver: "Approver",
   member: "Member",
   viewer: "Viewer",
 };
 
 export const ROLE_HINTS: Record<Role, string> = {
   owner: "Full control, including members and settings",
-  admin: "Manage bills, categories, invites; edit any transaction",
+  admin: "Manage bills, categories and invites; edit any expense",
+  approver: "Reviews and approves expenses (approvals arrive in a later release); read-only until then",
   member: "Record expenses, edit their own, mark bills paid",
-  viewer: "Read-only access to everything",
+  viewer: "Read-only access to everything, e.g. auditors or board members",
 };
 
 export const PAYMENT_METHODS = ["Cash", "Card", "Bank transfer", "Mobile money", "Cheque", "Other"] as const;
 
-/** Category identity colors — validated categorical palette, fixed order. */
+/** Category identity colors — validated categorical palette, fixed order. Mirrors create_workspace() in SQL. */
 export const CATEGORY_COLORS = [
   "#2a78d6", // blue
   "#eb6834", // orange
@@ -35,11 +37,3 @@ export const CATEGORY_COLORS = [
   "#6250d6", // violet
   "#e34948", // red
 ];
-
-
-export const DEFAULT_CATEGORIES: Record<WorkspaceType, string[]> = {
-  personal: ["Groceries", "Housing", "Utilities", "Transport", "Dining out", "Health", "Entertainment", "Other"],
-  family: ["Groceries", "Housing", "Utilities", "School fees", "Transport", "Health", "Household", "Other"],
-  business: ["Payroll", "Rent", "Utilities", "Supplies", "Software", "Travel", "Marketing", "Other"],
-  organization: ["Programs", "Events", "Rent", "Utilities", "Supplies", "Travel", "Staff", "Other"],
-};

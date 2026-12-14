@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
+import { SIGN_IN_PATH } from "@/lib/dev-identity";
 
 const FEATURES = [
   {
@@ -31,8 +32,7 @@ export default async function Home() {
           Ledgerly
         </div>
         <div className="flex gap-2">
-          <Link href="/login" className="btn btn-ghost">Sign in</Link>
-          <Link href="/signup" className="btn btn-primary">Get started</Link>
+          <Link href={SIGN_IN_PATH} className="btn btn-primary">Open the app</Link>
         </div>
       </header>
       <main className="mx-auto w-full max-w-5xl flex-1 px-4">
@@ -45,8 +45,7 @@ export default async function Home() {
             a permanent record of every transaction, and full visibility for everyone involved.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
-            <Link href="/signup" className="btn btn-primary px-5 py-2.5 text-base">Create a free account</Link>
-            <Link href="/login" className="btn btn-secondary px-5 py-2.5 text-base">I already have an account</Link>
+            <Link href={SIGN_IN_PATH} className="btn btn-primary px-5 py-2.5 text-base">Open the app</Link>
           </div>
         </section>
         <section className="grid gap-4 pb-20 sm:grid-cols-2">

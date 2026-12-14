@@ -1,31 +1,33 @@
 import Link from "next/link";
 import { can, requireContext } from "@/lib/workspace";
 import { formatDate } from "@/lib/format";
-import { getCategories, getMembers, listTransactions, sumTransactions } from "@/lib/queries";
+import { getCategories, getMembers, listExpenses, sumExpenses } from "@/lib/queries";
 import { Badge, Card, CategoryDot, EmptyState, Money, PageHeader } from "@/components/ui";
-import { filtersToQuery, parseTxFilters } from "./filters";
+import { filtersToQuery, parseExpenseFilters } from "./filters";
 
-export const metadata = { title: "Transactions" };
+export const metadata = { title: "Expenses" };
 
 export default async function TransactionsPage({ searchParams }: PageProps<"/transactions">) {
   const { workspace } = await requireContext();
-  const filters = parseTxFilters(await searchParams);
-  const rows = listTransactions(workspace.id, filters);
-  const totals = sumTransactions(workspace.id, filters);
-  const categories = getCategories(workspace.id, true);
-  const members = getMembers(workspace.id);
+  const filters = parseExpenseFilters(await searchParams);
+  const [rows, totals, categories, members] = await Promise.all([
+    listExpenses(workspace.id, filters),
+    sumExpenses(workspace.id, filters),
+    getCategories(workspace.id, true),
+    getMembers(workspace.id),
+  ]);
   const query = filtersToQuery(filters);
   const hasFilters = query.length > 0;
 
   return (
     <>
       <PageHeader
-        title="Transactions"
+        title="Expenses"
         description="Every expense recorded in this workspace. Nothing is ever deleted — corrections and voids are kept in each record's history."
         actions={
           <>
             <a href={`/transactions/export${query ? `?${query}` : ""}`} className="btn btn-secondary">Export CSV</a>
-            {can(workspace.role, "transaction:create") && <Link href="/transactions/new" className="btn btn-primary">Add expense</Link>}
+            {can(workspace.role, "expense:create") && <Link href="/transactions/new" className="btn btn-primary">Add expense</Link>}
           </>
         }
       />
@@ -56,13 +58,13 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/tra
 
       <Card padded={false}>
         <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line px-4 py-3 text-sm">
-          <span className="text-ink-2">{totals.count} active transaction{totals.count === 1 ? "" : "s"}{hasFilters ? " matching filters" : ""}</span>
+          <span className="text-ink-2">{totals.count} active expense{totals.count === 1 ? "" : "s"}{hasFilters ? " matching filters" : ""}</span>
           <span>Total <Money cents={totals.total} currency={workspace.currency} className="font-semibold" /></span>
         </div>
         {rows.length === 0 ? (
           <EmptyState
-            title={hasFilters ? "No transactions match these filters" : "No transactions yet"}
-            action={!hasFilters && can(workspace.role, "transaction:create") ? <Link href="/transactions/new" className="btn btn-primary btn-sm">Record your first expense</Link> : undefined}
+            title={hasFilters ? "No expenses match these filters" : "No expenses yet"}
+            action={!hasFilters && can(workspace.role, "expense:create") ? <Link href="/transactions/new" className="btn btn-primary btn-sm">Record your first expense</Link> : undefined}
           />
         ) : (
           <div className="overflow-x-auto">
@@ -86,16 +88,16 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/tra
                       </Link>
                       <span className="ml-2 inline-flex gap-1">
                         {t.status === "voided" && <Badge tone="bad">Voided</Badge>}
-                        {t.revision > 1 && t.status !== "voided" && <Badge>Edited</Badge>}
+                        {t.version > 1 && t.status !== "voided" && <Badge>Edited</Badge>}
                         {t.bill_id && <Badge tone="accent">Bill</Badge>}
                       </span>
                       <div className="text-xs text-ink-3">{t.method}{t.notes ? ` · ${t.notes.slice(0, 60)}` : ""}</div>
                     </td>
                     <td className="px-4 py-2.5">
-                      <span className="inline-flex items-center gap-2"><CategoryDot color={t.category_color} />{t.category_name ?? "Uncategorized"}</span>
+                      <span className="inline-flex items-center gap-2"><CategoryDot color={t.category?.color ?? null} />{t.category?.name ?? "Uncategorized"}</span>
                     </td>
-                    <td className="px-4 py-2.5 text-ink-2">{t.created_by_name}</td>
-                    <td className="px-4 py-2.5 text-right"><Money cents={t.amount_cents} currency={workspace.currency} className={`font-medium ${t.status === "voided" ? "line-through" : ""}`} /></td>
+                    <td className="px-4 py-2.5 text-ink-2">{t.creator.name}</td>
+                    <td className="px-4 py-2.5 text-right"><Money cents={t.amount_minor} currency={t.currency} className={`font-medium ${t.status === "voided" ? "line-through" : ""}`} /></td>
                   </tr>
                 ))}
               </tbody>

@@ -1,18 +1,25 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { run } from "@/lib/db";
+import { createClient } from "@/lib/supabase/server";
 import { requireUser } from "@/lib/auth";
 import { str } from "@/lib/actions";
 
 export async function markNotificationRead(formData: FormData) {
   const user = await requireUser();
-  run("UPDATE notifications SET read_at = datetime('now') WHERE id = ? AND user_id = ? AND read_at IS NULL", str(formData, "id"), user.id);
+  const supabase = await createClient();
+  await supabase
+    .from("notifications")
+    .update({ read_at: new Date().toISOString() })
+    .eq("id", str(formData, "id"))
+    .eq("user_id", user.id)
+    .is("read_at", null);
   revalidatePath("/", "layout");
 }
 
 export async function markAllNotificationsRead() {
   const user = await requireUser();
-  run("UPDATE notifications SET read_at = datetime('now') WHERE user_id = ? AND read_at IS NULL", user.id);
+  const supabase = await createClient();
+  await supabase.from("notifications").update({ read_at: new Date().toISOString() }).eq("user_id", user.id).is("read_at", null);
   revalidatePath("/", "layout");
 }

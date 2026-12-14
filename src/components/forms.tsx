@@ -10,7 +10,6 @@ import type { Category, Member } from "@/lib/queries";
 import { CATEGORY_COLORS, PAYMENT_METHODS, WORKSPACE_TYPES } from "@/lib/constants";
 import { CURRENCIES as CURRENCIES_LIST } from "@/lib/format";
 import { RECURRENCE_LABELS, today } from "@/lib/dates";
-import { login, signup } from "@/app/actions/auth";
 import { createWorkspaceAction, createInvite, updateWorkspace } from "@/app/actions/workspace";
 import { createTransactionAction, editTransactionAction, setStatusAction } from "@/app/actions/transactions";
 import { payBill, saveBill } from "@/app/actions/bills";
@@ -75,45 +74,6 @@ function ActionForm({ action, pending, ref, children, ...rest }: Omit<FormHTMLAt
         {children}
       </form>
     </PendingContext.Provider>
-  );
-}
-
-// ---------- auth ----------
-
-export function AuthForm({ mode, next }: { mode: "login" | "signup"; next?: string }) {
-  const { state, formAction, pending, err, invalid } = useForm(mode === "login" ? login : signup);
-  return (
-    <ActionForm action={formAction} pending={pending} className="flex flex-col gap-4">
-      <Messages state={state} />
-      <input type="hidden" name="next" value={next ?? ""} />
-      {mode === "signup" && (
-        <Field label="Your name" name="name" error={err("name")}>
-          <input id="name" name="name" className="input" autoComplete="name" required {...invalid("name")} />
-        </Field>
-      )}
-      <Field label="Email" name="email" error={err("email")}>
-        <input id="email" name="email" type="email" className="input" autoComplete="email" required {...invalid("email")} />
-      </Field>
-      <Field
-        label="Password"
-        name="password"
-        error={err("password")}
-        hint={mode === "signup" ? "At least 8 characters, with a letter and a number." : undefined}
-      >
-        <input
-          id="password"
-          name="password"
-          type="password"
-          className="input"
-          autoComplete={mode === "login" ? "current-password" : "new-password"}
-          required
-          {...invalid("password")}
-        />
-      </Field>
-      <SubmitButton pendingText={mode === "login" ? "Signing in…" : "Creating account…"}>
-        {mode === "login" ? "Sign in" : "Create account"}
-      </SubmitButton>
-    </ActionForm>
   );
 }
 
@@ -185,6 +145,7 @@ export function InviteForm({ canInviteAdmin }: { canInviteAdmin: boolean }) {
         <Field label="New member's role" name="role">
           <select id="role" name="role" className="input" defaultValue="member">
             {canInviteAdmin && <option value="admin">Admin</option>}
+            <option value="approver">Approver</option>
             <option value="member">Member</option>
             <option value="viewer">Viewer (read-only)</option>
           </select>

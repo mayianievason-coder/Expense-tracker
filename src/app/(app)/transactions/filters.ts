@@ -1,7 +1,7 @@
-import type { TxFilters } from "@/lib/queries";
+import type { ExpenseFilters } from "@/lib/queries";
 import { isValidISODate } from "@/lib/dates";
 
-export function parseTxFilters(sp: Record<string, string | string[] | undefined>): TxFilters {
+export function parseExpenseFilters(sp: Record<string, string | string[] | undefined>): ExpenseFilters {
   const s = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string).trim() : "");
   const status = s("status");
   return {
@@ -14,7 +14,7 @@ export function parseTxFilters(sp: Record<string, string | string[] | undefined>
   };
 }
 
-export function filtersToQuery(f: TxFilters): string {
+export function filtersToQuery(f: ExpenseFilters): string {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(f)) if (v && !(k === "status" && v === "active")) p.set(k, v);
   return p.toString();

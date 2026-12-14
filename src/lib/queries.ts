@@ -1,75 +1,94 @@
 import "server-only";
-import type { SQLInputValue } from "node:sqlite";
-import { all, get } from "./db";
-import { addMonths, monthEnd, monthStart, type Recurrence } from "./dates";
+import { createClient } from "./supabase/server";
+import { addMonths, monthStart, type Recurrence } from "./dates";
 import type { Role } from "./constants";
+
+/*
+ * Read models for pages. Every query runs as the signed-in user, so Postgres
+ * Row Level Security decides what is visible; these functions only shape data.
+ */
+
+function unwrap<T>({ data, error }: { data: T | null; error: unknown }): T {
+  if (error) throw error;
+  return data as T;
+}
 
 export type Category = {
   id: string;
   name: string;
   color: string;
-  monthly_budget_cents: number | null;
-  archived: number;
+  monthly_budget_minor: number | null;
+  archived: boolean;
 };
 
 export type Member = { id: string; name: string; email: string; role: Role; joined_at: string };
 
-export type TxListRow = {
+export type ExpenseRow = {
   id: string;
-  amount_cents: number;
+  amount_minor: number;
+  currency: string;
   occurred_on: string;
   payee: string;
   method: string;
   notes: string | null;
   status: "active" | "voided";
-  revision: number;
+  version: number;
   bill_id: string | null;
   created_by: string;
   created_at: string;
   category_id: string | null;
-  category_name: string | null;
-  category_color: string | null;
-  created_by_name: string;
+  category: { name: string; color: string } | null;
+  creator: { name: string };
 };
 
 export type Bill = {
   id: string;
   name: string;
-  amount_cents: number;
+  amount_minor: number;
   category_id: string | null;
-  category_name: string | null;
-  category_color: string | null;
   payee: string | null;
   next_due_on: string;
   recurrence: Recurrence;
   remind_days_before: number;
   assignee_id: string | null;
-  assignee_name: string | null;
   notes: string | null;
-  active: number;
-  created_by_name: string;
+  active: boolean;
+  category: { name: string; color: string } | null;
+  assignee: { name: string } | null;
+  creator: { name: string };
 };
 
-export function getCategories(workspaceId: string, includeArchived = false): Category[] {
-  return all<Category>(
-    `SELECT id, name, color, monthly_budget_cents, archived FROM categories
-      WHERE workspace_id = ? ${includeArchived ? "" : "AND archived = 0"} ORDER BY archived, name`,
-    workspaceId,
-  );
+export async function getCategories(workspaceId: string, includeArchived = false): Promise<Category[]> {
+  const supabase = await createClient();
+  let q = supabase
+    .from("categories")
+    .select("id, name, color, monthly_budget_minor, archived")
+    .eq("workspace_id", workspaceId)
+    .order("archived")
+    .order("name");
+  if (!includeArchived) q = q.eq("archived", false);
+  return unwrap(await q);
 }
 
-export function getMembers(workspaceId: string): Member[] {
-  return all<Member>(
-    `SELECT u.id, u.name, u.email, m.role, m.joined_at FROM memberships m JOIN users u ON u.id = m.user_id
-      WHERE m.workspace_id = ?
-      ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'member' THEN 2 ELSE 3 END, u.name`,
-    workspaceId,
-  );
+const ROLE_ORDER: Record<Role, number> = { owner: 0, admin: 1, approver: 2, member: 3, viewer: 4 };
+
+export async function getMembers(workspaceId: string): Promise<Member[]> {
+  const supabase = await createClient();
+  type Row = { role: Role; joined_at: string; profile: { id: string; name: string; email: string } };
+  const rows = unwrap(
+    await supabase
+      .from("memberships")
+      .select("role, joined_at, profile:profiles!inner(id, name, email)")
+      .eq("workspace_id", workspaceId),
+  ) as unknown as Row[];
+  return rows
+    .map((m) => ({ ...m.profile, role: m.role, joined_at: m.joined_at }))
+    .sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || a.name.localeCompare(b.name));
 }
 
-// ---------- transactions ----------
+// ---------- expenses ----------
 
-export type TxFilters = {
+export type ExpenseFilters = {
   from?: string;
   to?: string;
   category?: string;
@@ -78,52 +97,54 @@ export type TxFilters = {
   status?: "active" | "voided" | "all";
 };
 
-const TX_SELECT = `
-  SELECT t.id, t.amount_cents, t.occurred_on, t.payee, t.method, t.notes, t.status, t.revision, t.bill_id,
-         t.created_by, t.created_at, t.category_id, c.name AS category_name, c.color AS category_color,
-         u.name AS created_by_name
-    FROM transactions t
-    LEFT JOIN categories c ON c.id = t.category_id
-    JOIN users u ON u.id = t.created_by`;
+const EXPENSE_SELECT =
+  "id, amount_minor, currency, occurred_on, payee, method, notes, status, version, bill_id, created_by, created_at, category_id, " +
+  "category:categories(name, color), creator:profiles!expenses_created_by_fkey(name)";
 
-function txWhere(workspaceId: string, f: TxFilters): { where: string; params: SQLInputValue[] } {
-  const clauses = ["t.workspace_id = ?"];
-  const params: SQLInputValue[] = [workspaceId];
-  if (f.from) { clauses.push("t.occurred_on >= ?"); params.push(f.from); }
-  if (f.to) { clauses.push("t.occurred_on <= ?"); params.push(f.to); }
-  if (f.category === "none") clauses.push("t.category_id IS NULL");
-  else if (f.category) { clauses.push("t.category_id = ?"); params.push(f.category); }
-  if (f.member) { clauses.push("t.created_by = ?"); params.push(f.member); }
-  if (f.q) {
-    clauses.push("(t.payee LIKE ? OR t.notes LIKE ?)");
-    params.push(`%${f.q}%`, `%${f.q}%`);
-  }
-  if (f.status !== "all") { clauses.push("t.status = ?"); params.push(f.status ?? "active"); }
-  return { where: clauses.join(" AND "), params };
+/** Characters that would break a PostgREST `or=` filter. */
+const sanitizeSearch = (q: string) => q.replace(/[,()*%\\]/g, " ").trim();
+
+export async function listExpenses(workspaceId: string, f: ExpenseFilters, limit = 500): Promise<ExpenseRow[]> {
+  const supabase = await createClient();
+  let q = supabase.from("expenses").select(EXPENSE_SELECT).eq("workspace_id", workspaceId);
+  if (f.from) q = q.gte("occurred_on", f.from);
+  if (f.to) q = q.lte("occurred_on", f.to);
+  if (f.category === "none") q = q.is("category_id", null);
+  else if (f.category) q = q.eq("category_id", f.category);
+  if (f.member) q = q.eq("created_by", f.member);
+  const search = f.q ? sanitizeSearch(f.q) : "";
+  if (search) q = q.or(`payee.ilike.*${search}*,notes.ilike.*${search}*`);
+  if (f.status !== "all") q = q.eq("status", f.status ?? "active");
+  q = q.order("occurred_on", { ascending: false }).order("created_at", { ascending: false }).limit(limit);
+  return unwrap(await q) as unknown as ExpenseRow[];
 }
 
-export function listTransactions(workspaceId: string, f: TxFilters, limit = 500): TxListRow[] {
-  const { where, params } = txWhere(workspaceId, f);
-  return all<TxListRow>(`${TX_SELECT} WHERE ${where} ORDER BY t.occurred_on DESC, t.created_at DESC LIMIT ?`, ...params, limit);
+export async function sumExpenses(workspaceId: string, f: ExpenseFilters): Promise<{ total: number; count: number }> {
+  const supabase = await createClient();
+  const rows = unwrap(
+    await supabase.rpc("expense_totals", {
+      p_ws: workspaceId,
+      p_from: f.from ?? null,
+      p_to: f.to ?? null,
+      p_category: f.category ?? null,
+      p_member: f.member ?? null,
+      p_q: f.q ? sanitizeSearch(f.q) || null : null,
+    }),
+  ) as { total: number; count: number }[];
+  return { total: Number(rows[0]?.total ?? 0), count: Number(rows[0]?.count ?? 0) };
 }
 
-export function sumTransactions(workspaceId: string, f: TxFilters): { total: number; count: number } {
-  const { where, params } = txWhere(workspaceId, { ...f, status: "active" });
-  return get<{ total: number; count: number }>(
-    `SELECT COALESCE(SUM(t.amount_cents), 0) AS total, COUNT(*) AS count FROM transactions t WHERE ${where}`,
-    ...params,
-  )!;
+export async function getExpense(workspaceId: string, id: string): Promise<ExpenseRow | null> {
+  const supabase = await createClient();
+  const { data } = await supabase.from("expenses").select(EXPENSE_SELECT).eq("workspace_id", workspaceId).eq("id", id).maybeSingle();
+  return (data as unknown as ExpenseRow) ?? null;
 }
 
-export function getTransactionDetail(workspaceId: string, id: string): TxListRow | undefined {
-  return get<TxListRow>(`${TX_SELECT} WHERE t.workspace_id = ? AND t.id = ?`, workspaceId, id);
-}
-
-export type Revision = {
+export type Version = {
   id: string;
-  revision: number;
-  amount_cents: number;
-  category_name: string | null;
+  version: number;
+  amount_minor: number;
+  category_id: string | null;
   occurred_on: string;
   payee: string;
   method: string;
@@ -131,114 +152,137 @@ export type Revision = {
   status: string;
   change_type: "created" | "edited" | "voided" | "restored";
   change_note: string | null;
-  changed_by_name: string;
   changed_at: string;
+  changer: { name: string } | null;
 };
 
-export function getRevisions(transactionId: string): Revision[] {
-  return all<Revision>(
-    `SELECT r.id, r.revision, r.amount_cents, c.name AS category_name, r.occurred_on, r.payee, r.method, r.notes,
-            r.status, r.change_type, r.change_note, u.name AS changed_by_name, r.changed_at
-       FROM transaction_revisions r
-       LEFT JOIN categories c ON c.id = r.category_id
-       JOIN users u ON u.id = r.changed_by
-      WHERE r.transaction_id = ?
-      ORDER BY r.revision DESC`,
-    transactionId,
-  );
+export async function getVersions(expenseId: string): Promise<Version[]> {
+  const supabase = await createClient();
+  return unwrap(
+    await supabase
+      .from("expense_versions")
+      .select("id, version, amount_minor, category_id, occurred_on, payee, method, notes, status, change_type, change_note, changed_at, changer:profiles(name)")
+      .eq("expense_id", expenseId)
+      .order("version", { ascending: false }),
+  ) as unknown as Version[];
 }
 
 // ---------- dashboard ----------
 
-export function spendByCategory(workspaceId: string, from: string, to: string) {
-  return all<{ id: string | null; name: string | null; color: string | null; budget: number | null; total: number }>(
-    `SELECT c.id, c.name, c.color, c.monthly_budget_cents AS budget, SUM(t.amount_cents) AS total
-       FROM transactions t LEFT JOIN categories c ON c.id = t.category_id
-      WHERE t.workspace_id = ? AND t.status = 'active' AND t.occurred_on BETWEEN ? AND ?
-      GROUP BY c.id ORDER BY total DESC`,
-    workspaceId, from, to,
-  );
+export async function spendByCategory(workspaceId: string, from: string, to: string) {
+  const supabase = await createClient();
+  return unwrap(await supabase.rpc("spend_by_category", { p_ws: workspaceId, p_from: from, p_to: to })) as {
+    id: string | null; name: string | null; color: string | null; budget: number | null; total: number;
+  }[];
 }
 
-export function spendByMember(workspaceId: string, from: string, to: string) {
-  return all<{ id: string; name: string; total: number; count: number }>(
-    `SELECT u.id, u.name, SUM(t.amount_cents) AS total, COUNT(*) AS count
-       FROM transactions t JOIN users u ON u.id = t.created_by
-      WHERE t.workspace_id = ? AND t.status = 'active' AND t.occurred_on BETWEEN ? AND ?
-      GROUP BY u.id ORDER BY total DESC`,
-    workspaceId, from, to,
-  );
+export async function spendByMember(workspaceId: string, from: string, to: string) {
+  const supabase = await createClient();
+  return unwrap(await supabase.rpc("spend_by_member", { p_ws: workspaceId, p_from: from, p_to: to })) as {
+    id: string; name: string; total: number; count: number;
+  }[];
 }
 
 /** Totals for the last `n` months ending with the month containing `anchor` (oldest first). */
-export function monthlyTotals(workspaceId: string, anchor: string, n = 6) {
-  const months = Array.from({ length: n }, (_, i) => monthStart(addMonths(monthStart(anchor), i - (n - 1))));
-  const rows = all<{ month: string; total: number }>(
-    `SELECT substr(occurred_on, 1, 7) AS month, SUM(amount_cents) AS total FROM transactions
-      WHERE workspace_id = ? AND status = 'active' AND occurred_on BETWEEN ? AND ?
-      GROUP BY month`,
-    workspaceId, months[0], monthEnd(anchor),
-  );
-  const byMonth = new Map(rows.map((r) => [r.month, r.total]));
-  return months.map((m) => ({ month: m, total: byMonth.get(m.slice(0, 7)) ?? 0 }));
+export async function monthlyTotals(workspaceId: string, anchor: string, n = 6) {
+  const supabase = await createClient();
+  const rows = unwrap(
+    await supabase.rpc("monthly_totals", { p_ws: workspaceId, p_anchor: anchor, p_months: n }),
+  ) as { month: string; total: number }[];
+  const byMonth = new Map(rows.map((r) => [r.month.slice(0, 7), Number(r.total)]));
+  return Array.from({ length: n }, (_, i) => monthStart(addMonths(monthStart(anchor), i - (n - 1)))).map((m) => ({
+    month: m,
+    total: byMonth.get(m.slice(0, 7)) ?? 0,
+  }));
 }
 
 // ---------- bills ----------
 
-const BILL_SELECT = `
-  SELECT b.id, b.name, b.amount_cents, b.category_id, c.name AS category_name, c.color AS category_color, b.payee,
-         b.next_due_on, b.recurrence, b.remind_days_before, b.assignee_id, a.name AS assignee_name, b.notes, b.active,
-         u.name AS created_by_name
-    FROM bills b
-    LEFT JOIN categories c ON c.id = b.category_id
-    LEFT JOIN users a ON a.id = b.assignee_id
-    JOIN users u ON u.id = b.created_by`;
+const BILL_SELECT =
+  "id, name, amount_minor, category_id, payee, next_due_on, recurrence, remind_days_before, assignee_id, notes, active, " +
+  "category:categories(name, color), assignee:profiles!bills_assignee_id_fkey(name), creator:profiles!bills_created_by_fkey(name)";
 
-export function listBills(workspaceId: string, active: boolean): Bill[] {
-  return all<Bill>(`${BILL_SELECT} WHERE b.workspace_id = ? AND b.active = ? ORDER BY b.next_due_on`, workspaceId, active ? 1 : 0);
+export async function listBills(workspaceId: string, active: boolean): Promise<Bill[]> {
+  const supabase = await createClient();
+  return unwrap(
+    await supabase.from("bills").select(BILL_SELECT).eq("workspace_id", workspaceId).eq("active", active).order("next_due_on"),
+  ) as unknown as Bill[];
 }
 
-export function upcomingBills(workspaceId: string, until: string): Bill[] {
-  return all<Bill>(
-    `${BILL_SELECT} WHERE b.workspace_id = ? AND b.active = 1 AND b.next_due_on <= ? ORDER BY b.next_due_on`,
-    workspaceId, until,
-  );
+export async function getBill(workspaceId: string, id: string): Promise<Bill | null> {
+  const supabase = await createClient();
+  const { data } = await supabase.from("bills").select(BILL_SELECT).eq("workspace_id", workspaceId).eq("id", id).maybeSingle();
+  return (data as unknown as Bill) ?? null;
 }
 
-export function billPayments(workspaceId: string, billId: string) {
-  return all<{ id: string; amount_cents: number; occurred_on: string; status: string; created_by_name: string }>(
-    `SELECT t.id, t.amount_cents, t.occurred_on, t.status, u.name AS created_by_name
-       FROM transactions t JOIN users u ON u.id = t.created_by
-      WHERE t.workspace_id = ? AND t.bill_id = ? ORDER BY t.occurred_on DESC LIMIT 12`,
-    workspaceId, billId,
-  );
+export async function upcomingBills(workspaceId: string, until: string): Promise<Bill[]> {
+  const supabase = await createClient();
+  return unwrap(
+    await supabase
+      .from("bills")
+      .select(BILL_SELECT)
+      .eq("workspace_id", workspaceId)
+      .eq("active", true)
+      .lte("next_due_on", until)
+      .order("next_due_on"),
+  ) as unknown as Bill[];
 }
 
-// ---------- activity & notifications ----------
+export async function billPayments(workspaceId: string, billId: string) {
+  const supabase = await createClient();
+  return unwrap(
+    await supabase
+      .from("expenses")
+      .select("id, amount_minor, occurred_on, status, creator:profiles!expenses_created_by_fkey(name)")
+      .eq("workspace_id", workspaceId)
+      .eq("bill_id", billId)
+      .order("occurred_on", { ascending: false })
+      .limit(12),
+  ) as unknown as { id: string; amount_minor: number; occurred_on: string; status: string; creator: { name: string } }[];
+}
 
-export type ActivityRow = {
-  id: string;
-  action: string;
+// ---------- invites ----------
+
+export async function listOpenInvites(workspaceId: string) {
+  const supabase = await createClient();
+  return unwrap(
+    await supabase
+      .from("invites")
+      .select("code, role, expires_at, uses, creator:profiles(name)")
+      .eq("workspace_id", workspaceId)
+      .is("revoked_at", null)
+      .gt("expires_at", new Date().toISOString())
+      .order("created_at", { ascending: false }),
+  ) as unknown as { code: string; role: Role; expires_at: string; uses: number; creator: { name: string } }[];
+}
+
+// ---------- audit log & notifications ----------
+
+export type AuditRow = {
+  seq: number;
   entity_type: string;
   entity_id: string | null;
-  summary: string;
+  action: "insert" | "update" | "delete";
+  old_data: Record<string, unknown> | null;
+  new_data: Record<string, unknown> | null;
   created_at: string;
-  actor_name: string | null;
-  seq: number;
+  actor_id: string | null;
+  actor: { name: string } | null;
 };
 
-/** Newest first. Paginate with `before` = the last row's `seq` (insertion order, never skips ties). */
-export function listActivity(workspaceId: string, opts: { limit?: number; before?: number; type?: string } = {}): ActivityRow[] {
-  const clauses = ["a.workspace_id = ?"];
-  const params: SQLInputValue[] = [workspaceId];
-  if (opts.before) { clauses.push("a.rowid < ?"); params.push(opts.before); }
-  if (opts.type) { clauses.push("a.entity_type = ?"); params.push(opts.type); }
-  return all<ActivityRow>(
-    `SELECT a.rowid AS seq, a.id, a.action, a.entity_type, a.entity_id, a.summary, a.created_at, u.name AS actor_name
-       FROM activity_log a LEFT JOIN users u ON u.id = a.actor_id
-      WHERE ${clauses.join(" AND ")} ORDER BY a.rowid DESC LIMIT ?`,
-    ...params, opts.limit ?? 50,
-  );
+/** Newest first. Paginate with `before` = the last row's `seq`. */
+export async function listAudit(
+  workspaceId: string,
+  opts: { limit?: number; before?: number; type?: string } = {},
+): Promise<AuditRow[]> {
+  const supabase = await createClient();
+  let q = supabase
+    .from("audit_log")
+    .select("seq, entity_type, entity_id, action, old_data, new_data, created_at, actor_id, actor:profiles(name)")
+    .eq("workspace_id", workspaceId);
+  if (opts.before) q = q.lt("seq", opts.before);
+  if (opts.type) q = q.eq("entity_type", opts.type);
+  return unwrap(await q.order("seq", { ascending: false }).limit(opts.limit ?? 50)) as unknown as AuditRow[];
 }
 
 export type Notification = {
@@ -249,24 +293,28 @@ export type Notification = {
   link: string | null;
   created_at: string;
   read_at: string | null;
-  workspace_name: string;
 };
 
-export function listNotifications(userId: string, limit = 100): Notification[] {
-  return all<Notification>(
-    `SELECT n.id, n.kind, n.title, n.body, n.link, n.created_at, n.read_at, w.name AS workspace_name
-       FROM notifications n JOIN workspaces w ON w.id = n.workspace_id
-       JOIN memberships m ON m.workspace_id = n.workspace_id AND m.user_id = n.user_id
-      WHERE n.user_id = ? ORDER BY n.read_at IS NOT NULL, n.created_at DESC LIMIT ?`,
-    userId, limit,
+export async function listNotifications(userId: string, limit = 100): Promise<Notification[]> {
+  const supabase = await createClient();
+  return unwrap(
+    await supabase
+      .from("notifications")
+      .select("id, kind, title, body, link, created_at, read_at")
+      .eq("user_id", userId)
+      .order("read_at", { ascending: false, nullsFirst: true })
+      .order("created_at", { ascending: false })
+      .limit(limit),
   );
 }
 
-export function unreadCount(userId: string): number {
-  return get<{ n: number }>(
-    `SELECT COUNT(*) AS n FROM notifications n
-       JOIN memberships m ON m.workspace_id = n.workspace_id AND m.user_id = n.user_id
-      WHERE n.user_id = ? AND n.read_at IS NULL`,
-    userId,
-  )!.n;
+export async function unreadCount(userId: string): Promise<number> {
+  const supabase = await createClient();
+  const { count, error } = await supabase
+    .from("notifications")
+    .select("id", { count: "exact", head: true })
+    .eq("user_id", userId)
+    .is("read_at", null);
+  if (error) throw error;
+  return count ?? 0;
 }

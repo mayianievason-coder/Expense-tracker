@@ -3,8 +3,9 @@ import { requireContext } from "@/lib/workspace";
 import { addDays, addMonths, monthEnd, monthLabel, monthStart, today } from "@/lib/dates";
 import { formatDate, formatMoney, timeAgo } from "@/lib/format";
 import {
-  getCategories, getMembers, listActivity, monthlyTotals, spendByCategory, spendByMember, sumTransactions, upcomingBills,
+  getCategories, getMembers, listAudit, monthlyTotals, spendByCategory, spendByMember, sumExpenses, upcomingBills,
 } from "@/lib/queries";
+import { describeAudit } from "@/lib/audit";
 import { Card, EmptyState, Money, PageHeader, Stat } from "@/components/ui";
 import { MonthlyBars } from "@/components/charts";
 import { Breakdown } from "@/components/breakdown";
@@ -21,19 +22,24 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
   const isCurrentMonth = from === monthStart(today());
   const cur = workspace.currency;
 
-  const spent = sumTransactions(workspace.id, { from, to });
-  const prev = sumTransactions(workspace.id, { from: addMonths(from, -1), to: monthEnd(addMonths(from, -1)) });
-  const categories = getCategories(workspace.id);
-  const totalBudget = categories.reduce((s, c) => s + (c.monthly_budget_cents ?? 0), 0);
-  const byCategory = spendByCategory(workspace.id, from, to);
-  const budgetedSpend = byCategory.filter((c) => c.budget).reduce((s, c) => s + c.total, 0);
-  const members = getMembers(workspace.id);
-  const byMember = spendByMember(workspace.id, from, to);
-  const trend = monthlyTotals(workspace.id, anchor, 6);
-  const upcoming = upcomingBills(workspace.id, addDays(today(), 30));
+  // Independent reads run in parallel.
+  const [spent, prev, categories, byCategory, members, byMember, trend, upcoming, audit] = await Promise.all([
+    sumExpenses(workspace.id, { from, to }),
+    sumExpenses(workspace.id, { from: addMonths(from, -1), to: monthEnd(addMonths(from, -1)) }),
+    getCategories(workspace.id),
+    spendByCategory(workspace.id, from, to),
+    getMembers(workspace.id),
+    spendByMember(workspace.id, from, to),
+    monthlyTotals(workspace.id, anchor, 6),
+    upcomingBills(workspace.id, addDays(today(), 30)),
+    listAudit(workspace.id, { limit: 8 }),
+  ]);
+  const totalBudget = categories.reduce((s, c) => s + (c.monthly_budget_minor ?? 0), 0);
+  const budgetedSpend = byCategory.filter((c) => c.budget).reduce((s, c) => s + Number(c.total), 0);
   const overdue = upcoming.filter((b) => b.next_due_on < today());
   const dueSoon = upcoming.filter((b) => b.next_due_on >= today() && b.next_due_on <= addDays(today(), 14));
-  const activity = listActivity(workspace.id, { limit: 8 });
+  const names = new Map(members.map((m) => [m.id, m.name]));
+  const activity = audit.map((a) => ({ ...a, ...describeAudit(a, workspace.currency, names) }));
 
   const change = prev.total > 0 ? Math.round(((spent.total - prev.total) / prev.total) * 100) : null;
   const budgetPct = totalBudget > 0 ? Math.round((budgetedSpend / totalBudget) * 100) : null;
@@ -69,13 +75,13 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
         />
         <Stat
           label="Due in 14 days"
-          value={formatMoney(dueSoon.reduce((s, b) => s + b.amount_cents, 0), cur)}
+          value={formatMoney(dueSoon.reduce((s, b) => s + b.amount_minor, 0), cur)}
           sub={`${dueSoon.length} payment${dueSoon.length === 1 ? "" : "s"}`}
         />
         <Stat
           label="Overdue"
           value={overdue.length}
-          sub={overdue.length ? `⚠ ${formatMoney(overdue.reduce((s, b) => s + b.amount_cents, 0), cur)} unpaid` : "✓ Nothing overdue"}
+          sub={overdue.length ? `⚠ ${formatMoney(overdue.reduce((s, b) => s + b.amount_minor, 0), cur)} unpaid` : "✓ Nothing overdue"}
           tone={overdue.length ? "bad" : "good"}
         />
       </div>
@@ -86,7 +92,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
           <Breakdown
             currency={cur}
             emptyText="No spending recorded for this month yet."
-            rows={byCategory.map((c) => ({ key: c.id ?? "none", label: c.name ?? "Uncategorized", color: c.color, total: c.total, budget: c.budget }))}
+            rows={byCategory.map((c) => ({ key: c.id ?? "none", label: c.name ?? "Uncategorized", color: c.color, total: Number(c.total), budget: c.budget }))}
           />
         </Card>
         <Card title="Last 6 months" className="lg:col-span-2">
@@ -107,11 +113,11 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
                   <div className="min-w-0">
                     <div className="truncate text-sm font-medium">{b.name}</div>
                     <div className="text-xs text-ink-3">
-                      {formatDate(b.next_due_on)}{b.assignee_name ? ` · ${b.assignee_name}` : ""}
+                      {formatDate(b.next_due_on)}{b.assignee ? ` · ${b.assignee.name}` : ""}
                     </div>
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1">
-                    <Money cents={b.amount_cents} currency={cur} className="text-sm font-medium" />
+                    <Money cents={b.amount_minor} currency={cur} className="text-sm font-medium" />
                     <DueBadge dueOn={b.next_due_on} />
                   </div>
                 </li>
@@ -125,7 +131,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
             <Breakdown
               currency={cur}
               emptyText="No spending recorded for this month yet."
-              rows={byMember.map((m) => ({ key: m.id, label: m.name, total: m.total, sub: `${m.count} transaction${m.count === 1 ? "" : "s"}` }))}
+              rows={byMember.map((m) => ({ key: m.id, label: m.name, total: Number(m.total), sub: `${m.count} expense${Number(m.count) === 1 ? "" : "s"}` }))}
             />
           </Card>
         ) : (
@@ -142,8 +148,8 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
       <Card title="Recent activity" className="mt-6" padded={false} actions={<Link href="/activity" className="text-xs text-accent hover:underline">Full log</Link>}>
         <ul className="divide-y divide-line">
           {activity.map((a) => (
-            <li key={a.id} className="flex items-baseline justify-between gap-4 px-4 py-2.5 text-sm">
-              <span className="min-w-0"><span className="font-medium">{a.actor_name ?? "System"}</span> <span className="text-ink-2">{a.summary}</span></span>
+            <li key={a.seq} className="flex items-baseline justify-between gap-4 px-4 py-2.5 text-sm">
+              <span className="min-w-0"><span className="font-medium">{a.actor?.name ?? "System"}</span> <span className="text-ink-2">{a.summary}</span></span>
               <span className="shrink-0 text-xs text-ink-3">{timeAgo(a.created_at)}</span>
             </li>
           ))}

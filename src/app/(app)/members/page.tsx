@@ -1,7 +1,6 @@
 import { can, requireContext } from "@/lib/workspace";
-import { all } from "@/lib/db";
 import { formatDate, formatDateTime } from "@/lib/format";
-import { getMembers } from "@/lib/queries";
+import { getMembers, listOpenInvites } from "@/lib/queries";
 import { ROLE_HINTS, ROLE_LABELS, type Role } from "@/lib/constants";
 import { changeRole, removeMember, revokeInvite } from "@/app/actions/workspace";
 import { CopyButton, InviteForm } from "@/components/forms";
@@ -11,20 +10,16 @@ export const metadata = { title: "Members" };
 
 export default async function MembersPage() {
   const { user, workspace } = await requireContext();
-  const members = getMembers(workspace.id);
   const canInvite = can(workspace.role, "member:invite");
   const canManage = can(workspace.role, "member:manage");
-  const invites = canInvite
-    ? all<{ code: string; role: Role; expires_at: string; uses: number; created_by_name: string }>(
-        `SELECT i.code, i.role, i.expires_at, i.uses, u.name AS created_by_name FROM invites i JOIN users u ON u.id = i.created_by
-          WHERE i.workspace_id = ? AND i.revoked_at IS NULL AND i.expires_at > ? ORDER BY i.created_at DESC`,
-        workspace.id, new Date().toISOString(),
-      )
-    : [];
+  const [members, invites] = await Promise.all([
+    getMembers(workspace.id),
+    canInvite ? listOpenInvites(workspace.id) : Promise.resolve([]),
+  ]);
 
   return (
     <>
-      <PageHeader title="Members" description="Everyone here can see all transactions, bills and history in this workspace." />
+      <PageHeader title="Members" description="Everyone here can see all expenses, bills and history in this workspace." />
       <div className="grid gap-6 lg:grid-cols-3">
         <Card title={`${members.length} member${members.length === 1 ? "" : "s"}`} className="lg:col-span-2" padded={false}>
           <ul className="divide-y divide-line">
@@ -60,7 +55,7 @@ export default async function MembersPage() {
         <div className="flex flex-col gap-6">
           {canInvite && (
             <Card title="Invite someone">
-              <InviteForm canInviteAdmin={workspace.role === "owner"} />
+              <InviteForm canInviteAdmin={can(workspace.role, "member:invite-admin")} />
               {invites.length > 0 && (
                 <ul className="mt-4 flex flex-col gap-3 border-t border-line pt-4">
                   {invites.map((i) => (

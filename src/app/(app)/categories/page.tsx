@@ -11,9 +11,12 @@ export const metadata = { title: "Budgets" };
 
 export default async function CategoriesPage() {
   const { workspace } = await requireContext();
-  const categories = getCategories(workspace.id, true);
+  const [categories, spendRows] = await Promise.all([
+    getCategories(workspace.id, true),
+    spendByCategory(workspace.id, monthStart(today()), monthEnd(monthStart(today()))),
+  ]);
   const from = monthStart(today());
-  const spend = new Map(spendByCategory(workspace.id, from, monthEnd(from)).map((s) => [s.id, s.total]));
+  const spend = new Map(spendRows.map((s) => [s.id, Number(s.total)]));
   const canManage = can(workspace.role, "category:manage");
   const live = categories.filter((c) => !c.archived);
   const archived = categories.filter((c) => c.archived);
@@ -26,7 +29,7 @@ export default async function CategoriesPage() {
         <Breakdown
           currency={workspace.currency}
           emptyText="No categories yet."
-          rows={live.map((c) => ({ key: c.id, label: c.name, color: c.color, total: spend.get(c.id) ?? 0, budget: c.monthly_budget_cents }))}
+          rows={live.map((c) => ({ key: c.id, label: c.name, color: c.color, total: spend.get(c.id) ?? 0, budget: c.monthly_budget_minor }))}
         />
       </Card>
 
@@ -40,12 +43,12 @@ export default async function CategoriesPage() {
                     <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm">
                       <span className="flex items-center gap-2 font-medium"><CategoryDot color={c.color} />{c.name}</span>
                       <span className="flex items-center gap-3 text-ink-3">
-                        {c.monthly_budget_cents ? <Money cents={c.monthly_budget_cents} currency={workspace.currency} /> : "No budget"}
+                        {c.monthly_budget_minor ? <Money cents={c.monthly_budget_minor} currency={workspace.currency} /> : "No budget"}
                         <span className="text-xs text-accent group-open:hidden">Edit</span>
                       </span>
                     </summary>
                     <div className="mt-3 flex flex-col gap-3 rounded-lg bg-surface-2 p-3">
-                      <CategoryForm currency={workspace.currency} defaults={{ id: c.id, name: c.name, color: c.color, budget: c.monthly_budget_cents ? centsToInput(c.monthly_budget_cents) : "" }} />
+                      <CategoryForm currency={workspace.currency} defaults={{ id: c.id, name: c.name, color: c.color, budget: c.monthly_budget_minor ? centsToInput(c.monthly_budget_minor) : "" }} />
                       <form action={setCategoryArchived}>
                         <input type="hidden" name="id" value={c.id} />
                         <input type="hidden" name="archived" value="1" />
@@ -56,7 +59,7 @@ export default async function CategoriesPage() {
                 ) : (
                   <div className="flex items-center justify-between text-sm">
                     <span className="flex items-center gap-2 font-medium"><CategoryDot color={c.color} />{c.name}</span>
-                    <span className="text-ink-3">{c.monthly_budget_cents ? <Money cents={c.monthly_budget_cents} currency={workspace.currency} /> : "No budget"}</span>
+                    <span className="text-ink-3">{c.monthly_budget_minor ? <Money cents={c.monthly_budget_minor} currency={workspace.currency} /> : "No budget"}</span>
                   </div>
                 )}
               </li>

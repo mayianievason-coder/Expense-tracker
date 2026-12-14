@@ -9,7 +9,7 @@ export const metadata = { title: "Reminders" };
 
 export default async function NotificationsPage() {
   const { user } = await requireContext();
-  const items = listNotifications(user.id);
+  const items = await listNotifications(user.id);
   const unread = items.filter((n) => !n.read_at).length;
 
   return (

@@ -12,9 +12,9 @@ export default async function NewTransactionPage({ searchParams }: PageProps<"/t
   return (
     <div className="mx-auto max-w-2xl">
       <PageHeader title="Add expense" description={`Recording in ${workspace.name}. Everyone in this workspace will see it.`} />
-      {can(workspace.role, "transaction:create") ? (
+      {can(workspace.role, "expense:create") ? (
         <Card>
-          <TransactionForm key={String(saved)} categories={getCategories(workspace.id)} currency={workspace.currency} saved={saved === "1"} />
+          <TransactionForm key={String(saved)} categories={(await getCategories(workspace.id))} currency={workspace.currency} saved={saved === "1"} />
         </Card>
       ) : (
         <Notice tone="info">

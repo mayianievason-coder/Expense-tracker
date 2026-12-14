@@ -1,49 +1,63 @@
 # Ledgerly — shared expense tracker
 
-Record, organize and monitor spending in one place — for individuals, families, businesses and organizations.
+Record, organize and monitor spending together: individuals, families, businesses and organizations. Payment reminders, a permanent history of every expense, and full visibility for every member.
 
-- **Shared workspaces** (personal / family / business / organization) with roles: owner, admin, member, viewer. Invite people with expiring links.
-- **Transactions** with categories, payment method, notes, filters, search and CSV export.
-- **Permanent history.** Transactions are never deleted: corrections create a new version (with a required reason), voids are recorded, and every version is kept. The activity log is append-only. Both are enforced by SQLite triggers, not just app code.
-- **Bills & reminders.** Schedule one-time or recurring payments (weekly → yearly) with a reminder window and a responsible person. Every member gets in-app reminders (plus optional desktop alerts) before the due date, on the day, and every 3 days while overdue. "Mark paid" records the transaction and rolls the bill to its next due date.
-- **Budgets & dashboard.** Monthly budgets per category, spend vs. budget, 6-month trend, upcoming/overdue payments, and "who spent what" for shared workspaces.
+**Stack:** Next.js 16 (App Router) on Vercel · Supabase (Postgres with Row Level Security).
+**Roadmap and test gates:** [MILESTONES.md](MILESTONES.md) · **Design rules:** [DESIGN.md](DESIGN.md)
 
-## Run it
+> Sign-in and sign-up arrive in the final milestone. Until then the app uses a **dev identity**: an "Act as" page that signs in as seeded test users, with real Supabase sessions and real database permissions.
 
-Requires **Node.js 22.13+** (uses the built-in `node:sqlite`; developed on Node 26).
+## Run it locally
+
+Requires Node.js 22.13+ (developed on 26) and a Supabase project for development.
 
 ```bash
 npm install
-npm run dev        # http://localhost:3000
+cp .env.example .env.local     # then fill it in (see comments in the file)
+npm run db:push                # apply supabase/migrations to your dev project
+npm run seed:dev               # create the 6 test users + a demo household
+npm run dev                    # http://localhost:3000 → "Act as" a test user
 ```
 
-Sign up, create a workspace, and you're in. Data is stored in `data/expense-tracker.db` (git-ignored).
+## Tests
+
+```bash
+npm test             # everything: unit + database tests
+npm run test:db      # database only: RLS, roles, permanence, invites, bills
+npm run typecheck
+npx eslint src tests scripts
+```
+
+Database tests apply the real migrations to **PGlite** (Postgres compiled to WebAssembly) inside the test process, with stand-ins for Supabase's `auth` schema and roles. No Docker and no cloud project are needed, so they also run in CI.
+
+## How the data is protected
+
+All in [supabase/migrations](supabase/migrations), enforced by Postgres rather than app code:
+
+- **Row Level Security on every table.** Members see only their workspaces; roles (owner, admin, approver, member, viewer) decide who may write what. A test checks the app's permission table against the database for every role.
+- **Permanent history.** Expenses, versions, the audit log, categories and bills cannot be deleted or truncated by anyone, including the service role. Edits and voids need a reason and write an immutable version row.
+- **Append-only audit log.** Written by triggers on every tracked table, so no code path can skip it.
 
 ## Configuration
 
 | Variable | Purpose |
 |---|---|
-| `DATABASE_PATH` | SQLite file location (default `./data/expense-tracker.db`) |
-| `CRON_SECRET` | Enables `GET /api/cron/reminders` (send `Authorization: Bearer <secret>`) |
-
-Reminders are generated while people use the app (throttled to once a minute). To make them timely even when nobody is signed in, call the cron endpoint on a schedule, e.g. hourly:
-
-```bash
-curl -H "Authorization: Bearer $CRON_SECRET" https://your-host/api/cron/reminders
-```
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase project |
+| `SUPABASE_SECRET_KEY` | Server-only; reminders job and dev seeding |
+| `SUPABASE_DB_URL` | Session-pooler connection string, for `npm run db:push` |
+| `ALLOW_DEV_IDENTITY`, `DEV_USER_PASSWORD` | Dev "Act as" page. A Production build refuses to run with this on. |
+| `CRON_SECRET` | Protects `GET /api/cron/reminders` |
 
 ## Project layout
 
 ```
-src/lib/db.ts          schema, permanence triggers, connection
-src/lib/ledger.ts      create / edit / void transactions (writes revisions + activity)
-src/lib/reminders.ts   reminder generation (idempotent)
-src/lib/workspace.ts   active workspace + role permissions
-src/lib/queries.ts     read models for pages
-src/app/actions/       server actions (auth, workspace, transactions, bills, categories)
-src/app/(app)/         signed-in pages
+supabase/migrations/   schema, RLS policies, triggers, RPC functions
+src/lib/supabase/      server, admin and env helpers
+src/lib/queries.ts     read models (run as the signed-in user)
+src/lib/audit.ts       turns audit rows into readable sentences
+src/app/actions/       server actions
+src/proxy.ts           refreshes the Supabase session on each request
+tests/db/              database tests (PGlite)
+tests/unit/            pure logic tests
+scripts/               db:push and seed:dev
 ```
-
-## Deployment note
-
-SQLite on local disk suits a single server (a VPS, a home server, Docker with a volume). Serverless hosts such as Vercel have no persistent disk, so deploying there means moving the data layer to a hosted Postgres; the SQL is kept in `src/lib` so that swap stays contained.

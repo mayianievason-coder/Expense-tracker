@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { all } from "./db";
+import { createClient } from "./supabase/server";
 import { requireUser, type User } from "./auth";
 import type { Role, WorkspaceType } from "./constants";
 
@@ -18,58 +18,62 @@ export type Workspace = {
 
 export type Context = { user: User; workspace: Workspace; workspaces: Workspace[] };
 
-export function listWorkspaces(userId: string): Workspace[] {
-  return all<Workspace>(
-    `SELECT w.id, w.name, w.type, w.currency, m.role
-       FROM memberships m JOIN workspaces w ON w.id = m.workspace_id
-      WHERE m.user_id = ?
-      ORDER BY w.created_at`,
-    userId,
-  );
+export async function listWorkspaces(userId: string): Promise<Workspace[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("memberships")
+    .select("role, joined_at, workspace:workspaces!inner(id, name, type, currency)")
+    .eq("user_id", userId)
+    .order("joined_at");
+  if (error) throw error;
+  type Row = { role: Role; workspace: Omit<Workspace, "role"> };
+  return (data as unknown as Row[]).map((m) => ({ ...m.workspace, role: m.role }));
 }
 
 /**
  * The signed-in user plus their active workspace (from a cookie, falling back
- * to their first workspace). Redirects to login / onboarding when needed.
+ * to their first workspace). Redirects to sign-in / onboarding when needed.
  */
 export const requireContext = cache(async (): Promise<Context> => {
   const user = await requireUser();
-  const workspaces = listWorkspaces(user.id);
+  const workspaces = await listWorkspaces(user.id);
   if (workspaces.length === 0) redirect("/onboarding");
   const wanted = (await cookies()).get(WORKSPACE_COOKIE)?.value;
   const workspace = workspaces.find((w) => w.id === wanted) ?? workspaces[0];
   return { user, workspace, workspaces };
 });
 
-// ---------- permissions ----------
+// ---------- permissions (UI hints; Postgres RLS is the real enforcement) ----------
 
 export type Permission =
-  | "transaction:create"
-  | "transaction:edit-any"
+  | "expense:create"
+  | "expense:edit-any"
   | "bill:pay"
   | "bill:manage"
   | "category:manage"
   | "member:invite"
+  | "member:invite-admin"
   | "member:manage"
   | "workspace:settings";
 
-const MATRIX: Record<Role, Permission[]> = {
+export const PERMISSIONS: Record<Role, Permission[]> = {
   owner: [
-    "transaction:create", "transaction:edit-any", "bill:pay", "bill:manage",
-    "category:manage", "member:invite", "member:manage", "workspace:settings",
+    "expense:create", "expense:edit-any", "bill:pay", "bill:manage", "category:manage",
+    "member:invite", "member:invite-admin", "member:manage", "workspace:settings",
   ],
-  admin: ["transaction:create", "transaction:edit-any", "bill:pay", "bill:manage", "category:manage", "member:invite"],
-  member: ["transaction:create", "bill:pay"],
+  admin: ["expense:create", "expense:edit-any", "bill:pay", "bill:manage", "category:manage", "member:invite"],
+  approver: [], // reviews expenses; approval actions arrive in Milestone 5
+  member: ["expense:create", "bill:pay"],
   viewer: [],
 };
 
 export function can(role: Role, permission: Permission): boolean {
-  return MATRIX[role].includes(permission);
+  return PERMISSIONS[role].includes(permission);
 }
 
-/** Members may edit/void transactions they recorded; admins and owners may edit any. */
-export function canEditTransaction(ws: Workspace, userId: string, createdBy: string): boolean {
-  return can(ws.role, "transaction:edit-any") || (ws.role === "member" && createdBy === userId);
+/** Members may edit/void expenses they recorded; admins and owners may edit any. */
+export function canEditExpense(ws: Workspace, userId: string, createdBy: string): boolean {
+  return can(ws.role, "expense:edit-any") || (ws.role === "member" && createdBy === userId);
 }
 
 export class PermissionError extends Error {}

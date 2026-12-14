@@ -12,8 +12,12 @@ export const metadata = { title: "Bills & reminders" };
 
 export default async function BillsPage() {
   const { workspace } = await requireContext();
-  const active = listBills(workspace.id, true);
-  const stopped = listBills(workspace.id, false);
+  const [active, stopped, categories, members] = await Promise.all([
+    listBills(workspace.id, true),
+    listBills(workspace.id, false),
+    getCategories(workspace.id),
+    getMembers(workspace.id),
+  ]);
   const canManage = can(workspace.role, "bill:manage");
   const canPay = can(workspace.role, "bill:pay");
   const t = today();
@@ -37,7 +41,7 @@ export default async function BillsPage() {
           summary={<span className="text-accent">+ Schedule a payment</span>}
         >
           <div className="border-t border-line p-4">
-            <BillForm categories={getCategories(workspace.id)} members={getMembers(workspace.id)} currency={workspace.currency} />
+            <BillForm categories={categories} members={members} currency={workspace.currency} />
           </div>
         </Disclosure>
       )}
@@ -63,13 +67,13 @@ export default async function BillsPage() {
                       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-3">
                         <span>Due {formatDate(b.next_due_on)}</span>
                         <span>{RECURRENCE_LABELS[b.recurrence]}</span>
-                        <span className="inline-flex items-center gap-1.5"><CategoryDot color={b.category_color} />{b.category_name ?? "Uncategorized"}</span>
-                        <span>{b.assignee_name ? `Responsible: ${b.assignee_name}` : "Anyone can pay"}</span>
+                        <span className="inline-flex items-center gap-1.5"><CategoryDot color={b.category?.color ?? null} />{b.category?.name ?? "Uncategorized"}</span>
+                        <span>{b.assignee ? `Responsible: ${b.assignee.name}` : "Anyone can pay"}</span>
                         <span>Reminds {b.remind_days_before === 0 ? "on the day" : `${b.remind_days_before}d before`}</span>
                       </div>
-                      {canPay && <div className="mt-3"><PayBillForm id={b.id} amount={centsToInput(b.amount_cents)} currency={workspace.currency} /></div>}
+                      {canPay && <div className="mt-3"><PayBillForm id={b.id} amount={centsToInput(b.amount_minor)} currency={workspace.currency} /></div>}
                     </div>
-                    <Money cents={b.amount_cents} currency={workspace.currency} className="text-base font-semibold sm:text-right" />
+                    <Money cents={b.amount_minor} currency={workspace.currency} className="text-base font-semibold sm:text-right" />
                   </li>
                   )),
                 ])}

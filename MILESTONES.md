@@ -12,7 +12,7 @@ A milestone is **Done** only when every item in its **Test gate** passes. Do not
 
 | # | Milestone | Covers brief items | Status |
 |---|-----------|--------------------|--------|
-| 0 | Foundation: Supabase + Vercel, dev identity, test harness, design rules | — | Not started |
+| 0 | Foundation: Supabase + Vercel, dev identity, test harness, design rules | — | In progress — waiting on Supabase keys |
 | 1 | Workspaces, members & roles | 1, 2 | Prototype exists (SQLite) — port |
 | 2 | Expenses, payment methods, currencies & audit trail | 7, 9 | Prototype exists — port + extend |
 | 3 | Categories, tags & budgets | 5 | Prototype exists — port + extend |
@@ -84,20 +84,20 @@ npm run e2e                         # browser tests (Playwright) against local o
 **Goal:** The prototype runs on a local Supabase stack and deploys to protected Vercel previews. You can switch between seeded users with no login screen.
 
 **Build checklist**
-- [ ] Push the repo to GitHub, import it into Vercel, and enable **Deployment Protection** on previews
-- [ ] Install the **Supabase integration from the Vercel Marketplace**, then run `vercel env pull .env.local`
-- [ ] `npx supabase init`, then `npx supabase start` (needs Docker); keep all schema in `supabase/migrations/*.sql`
-- [ ] Create two Supabase projects: **staging** (for previews) and **production**. Put both in the same region as your Vercel functions, as close to your users as possible
-- [ ] `supabase/seed.sql` plus a seed script that creates test users through the Admin API: `owner@test`, `admin@test`, `approver@test`, `member@test`, `viewer@test`, `outsider@test`
-- [ ] **Dev identity switcher:** a dev-only "Act as" menu. It calls `signInWithPassword` server-side for a seeded user, so sessions and RLS are real from day one
-  - [ ] Enabled only when `ALLOW_DEV_IDENTITY=true`; the build **fails** if that flag is set in Production
-- [ ] Data access through `@supabase/ssr`: one server client per request using the user's session. Keep the service-role key server-only and use it only for scheduled jobs and admin tasks
-- [ ] Port the schema from `src/lib/db.ts` to Postgres migrations
-  - [ ] Store money as `bigint` minor units with a currency code
-  - [ ] Use `timestamptz` for event times and `date` for calendar dates
-- [ ] Remove `node:sqlite` and the custom auth code (`src/lib/auth.ts`, sessions table)
-- [ ] Add Vitest, Playwright and pgTAP, plus a GitHub Actions workflow that runs lint, typecheck, unit, db and e2e on every PR
-- [ ] Design tokens and UI rules documented in `DESIGN.md` (see Part 4)
+- [x] Push the repo to GitHub, import it into Vercel, and enable **Deployment Protection** (done for all deployments until launch)
+- [ ] Connect Supabase to Vercel: add the project keys as Vercel environment variables (the project lives in a separate Supabase account, so this is done by hand rather than through the Marketplace integration)
+- [x] `npx supabase init`; all schema in `supabase/migrations/*.sql`. **Changed:** no Docker on this machine, so development uses a hosted Supabase project and database tests run in PGlite (in-process Postgres) instead of `supabase start` + pgTAP
+- [ ] One Supabase project for development and previews now; the production project (Pro plan) is created at go-live
+- [x] Seed script (`npm run seed:dev`) creates the six test users through the Admin API plus a demo household
+- [x] **Dev identity switcher:** a dev-only "Act as" menu. It calls `signInWithPassword` server-side for a seeded user, so sessions and RLS are real from day one
+  - [x] Enabled only when `ALLOW_DEV_IDENTITY=true`; the build **fails** if that flag is set in Production
+- [x] Data access through `@supabase/ssr`: one server client per request using the user's session. Keep the service-role key server-only and use it only for scheduled jobs and admin tasks
+- [x] Port the schema from `src/lib/db.ts` to Postgres migrations
+  - [x] Store money as `bigint` minor units with a currency code
+  - [x] Use `timestamptz` for event times and `date` for calendar dates
+- [x] Remove `node:sqlite` and the custom auth code (`src/lib/auth.ts`, sessions table)
+- [x] Vitest (unit + PGlite database tests) and a GitHub Actions workflow running lint, typecheck, tests and build on every PR. Playwright e2e is added once the app runs against Supabase
+- [x] Design tokens and UI rules documented in `DESIGN.md` (see Part 4)
 
 **Supabase / Vercel notes**
 - Turn RLS on for **every** table in the migration that creates it, with no exceptions. Write the policies right away; don't plan to "add them later".

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { switchWorkspace } from "@/app/actions/workspace";
-import { logout } from "@/app/actions/auth";
+import { signOut } from "@/app/actions/auth";
 
 const NAV = [
   { href: "/dashboard", label: "Dashboard", icon: "M3 13h8V3H3zm10 8h8V11h-8zM3 21h8v-6H3zm10-18v6h8V3z" },
@@ -26,11 +26,12 @@ function Icon({ d, className = "size-4" }: { d: string; className?: string }) {
 
 type WorkspaceOption = { id: string; name: string; role: string };
 
-export function AppShell({ user, workspace, workspaces, unread, children }: {
+export function AppShell({ user, workspace, workspaces, unread, devIdentity, children }: {
   user: { name: string; email: string };
   workspace: WorkspaceOption & { type: string };
   workspaces: WorkspaceOption[];
   unread: number;
+  devIdentity: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -70,7 +71,10 @@ export function AppShell({ user, workspace, workspaces, unread, children }: {
       <div className="mt-auto border-t border-line pt-3">
         <div className="px-2 text-sm font-medium">{user.name}</div>
         <div className="truncate px-2 text-xs text-ink-3">{user.email}</div>
-        <form action={logout} className="mt-2">
+        {devIdentity && (
+          <Link href="/dev-login" className="btn btn-ghost btn-sm mt-2 w-full justify-start text-accent">Switch user (dev)</Link>
+        )}
+        <form action={signOut} className="mt-1">
           <button className="btn btn-ghost btn-sm w-full justify-start">Sign out</button>
         </form>
       </div>

@@ -17,6 +17,6 @@ export async function GET(request: Request) {
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const created = generateReminders();
+  const created = await generateReminders();
   return Response.json({ ok: true, created });
 }
