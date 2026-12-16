@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { requireContext } from "@/lib/workspace";
 import { addDays, addMonths, monthEnd, monthLabel, monthStart } from "@/lib/dates";
-import { formatDate, formatMoney, timeAgo } from "@/lib/format";
+import { formatDate, timeAgo } from "@/lib/format";
+import { formatMoney } from "@/lib/money";
 import {
   getCategories, getMembers, listAudit, monthlyTotals, namesForAudit, spendByCategory, spendByMember, sumExpenses, upcomingBills,
 } from "@/lib/queries";

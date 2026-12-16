@@ -2,7 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { can, requireContext } from "@/lib/workspace";
 import { RECURRENCE_LABELS } from "@/lib/dates";
-import { centsToInput, formatDate } from "@/lib/format";
+import { formatDate } from "@/lib/format";
+import { amountToInput } from "@/lib/money";
 import { billPayments, getBill, getCategories, getMembers } from "@/lib/queries";
 import { setBillActive } from "@/app/actions/bills";
 import { BillForm, PayBillForm } from "@/components/forms";
@@ -40,7 +41,7 @@ export default async function BillPage({ params }: PageProps<"/bills/[id]">) {
       </div>
 
       {bill.active && can(workspace.role, "bill:pay") && (
-        <div className="mt-4"><PayBillForm id={bill.id} amount={centsToInput(bill.amount_minor)} currency={workspace.currency} /></div>
+        <div className="mt-4"><PayBillForm id={bill.id} amount={amountToInput(bill.amount_minor, workspace.currency)} currency={workspace.currency} /></div>
       )}
 
       <Card title="Payment history" className="mt-6" padded={false}>
@@ -68,7 +69,7 @@ export default async function BillPage({ params }: PageProps<"/bills/[id]">) {
               members={members}
               currency={workspace.currency}
               defaults={{
-                id: bill.id, name: bill.name, amount: centsToInput(bill.amount_minor), category_id: bill.category_id, payee: bill.payee,
+                id: bill.id, name: bill.name, amount: amountToInput(bill.amount_minor, workspace.currency), category_id: bill.category_id, payee: bill.payee,
                 next_due_on: bill.next_due_on, recurrence: bill.recurrence, remind_days_before: bill.remind_days_before,
                 assignee_id: bill.assignee_id, notes: bill.notes,
               }}

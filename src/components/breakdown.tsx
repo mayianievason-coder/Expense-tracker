@@ -1,4 +1,4 @@
-import { formatMoney } from "@/lib/format";
+import { formatMoney } from "@/lib/money";
 import { CategoryDot } from "./ui";
 
 export type BreakdownRow = {

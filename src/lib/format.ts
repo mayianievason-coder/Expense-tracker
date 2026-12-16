@@ -1,33 +1,4 @@
-// Shared (server + client) formatting and parsing helpers.
-
-export const CURRENCIES = ["USD", "EUR", "GBP", "KES", "UGX", "TZS", "NGN", "ZAR", "INR", "CAD", "AUD", "JPY"] as const;
-
-export function formatMoney(cents: number, currency: string): string {
-  return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(cents / 100);
-}
-
-/** Compact form for chart labels, e.g. "$1.2K". */
-export function formatMoneyCompact(cents: number, currency: string): string {
-  return new Intl.NumberFormat(undefined, {
-    style: "currency",
-    currency,
-    notation: "compact",
-    maximumFractionDigits: 1,
-  }).format(cents / 100);
-}
-
-/** Parse a user-entered amount ("1,250.50") into integer cents. Returns null if invalid. */
-export function parseAmountToCents(input: unknown): number | null {
-  if (typeof input !== "string") return null;
-  const cleaned = input.replace(/[,\s]/g, "");
-  if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) return null;
-  const cents = Math.round(parseFloat(cleaned) * 100);
-  return cents > 0 && cents < 1e13 ? cents : null;
-}
-
-export function centsToInput(cents: number): string {
-  return (cents / 100).toFixed(2);
-}
+// Date and time formatting (server + client). Money lives in ./money.ts.
 
 export function formatDate(isoDate: string): string {
   const [y, m, d] = isoDate.slice(0, 10).split("-").map(Number);

@@ -21,8 +21,8 @@ A milestone is **Done** only when every item in its **Test gate** passes. Do not
 | # | Milestone | Covers brief items | Status |
 |---|-----------|--------------------|--------|
 | 0 | Foundation: Supabase + Vercel, dev identity, test harness, design rules | — | Done — deployed to Vercel on Supabase; 18/18 browser checks |
-| 1 | Workspaces, members & roles | 1, 2 | In test — 175 automated + 6 browser tests pass; manual walkthrough on the deployment pending |
-| 2 | Expenses, payment methods, currencies & audit trail | 7, 9 | Prototype exists — port + extend |
+| 1 | Workspaces, members & roles | 1, 2 | Done — 175 automated + 6 browser tests; manual walkthrough passed 15 Dec 2026 |
+| 2 | Expenses, payment methods, currencies & audit trail | 7, 9 | In test — 259 automated + 13 browser tests pass; manual walkthrough pending |
 | 3 | Categories, tags & budgets | 5 | Prototype exists — port + extend |
 | 4 | Receipts & attachments | 4 | Not started |
 | 5 | Approval workflow & comments | 3 | Not started |
@@ -147,7 +147,7 @@ npm run e2e                         # browser tests (Playwright) against local o
   - [x] Removing the last owner fails; demoting yourself as the last owner fails (`tests/db/security.test.ts`)
   - [x] Unit: the permission matrix in TypeScript matches the SQL helper for all role/permission pairs
   - [x] E2E (`tests/e2e/m1-workspaces.spec.ts`, `npm run e2e`): owner creates two workspaces and switches; data stays separate. Also automates manual steps 2–4 below, plus timezone settings and archive/restore
-- Manual (still worth doing once yourself on the deployment)
+- Manual — **passed on the live deployment, 15 Dec 2026**
   1. As `owner@test`, create "Family" and "Acme Ltd". The switcher shows both, and each dashboard is empty and separate.
   2. Invite `viewer@test` as Viewer. As the viewer, accept: you see data, and there are no add/edit buttons anywhere.
   3. As `viewer@test`, call the API directly (browser devtools → `fetch` a server action, or the Supabase client with the viewer session) to insert an expense. It is **rejected by RLS**, not just hidden in the UI.
@@ -160,28 +160,28 @@ npm run e2e                         # browser tests (Playwright) against local o
 **Goal:** Recording spending is fast. Every create, edit, archive and approval is permanently traceable, and nothing is ever erased.
 
 **Build checklist**
-- [ ] Expense fields: amount, currency, date, payee, category, tags, payment method, notes, project/cost center (optional), attachments (M4)
-- [ ] Payment methods: Cash, Card, Bank transfer, Mobile money, Cheque, Other. Workspaces can add their own (e.g. "M-Pesa Till", "Equity card ••42")
-- [ ] **Multi-currency:** the workspace has a default currency; each expense can use any ISO currency and stores the FX rate on its date, so reports convert consistently
-- [ ] **Audit trail in the database (triggers), so no code path can skip it:**
-  - [ ] `expense_versions`: a full snapshot of every version, with editor, time and reason
-  - [ ] `audit_log`: append-only; `UPDATE`/`DELETE` revoked and blocked by trigger
-  - [ ] "Delete" is **archive**: the record stays, is hidden by default, can be restored, and the reason is required
-- [ ] Expense detail page shows a version timeline with field-level diffs (port from the prototype)
-- [ ] Quick-add one-liner (Market) and duplicate warning (Market)
-- [ ] Fast list: filters, saved filters, search, pagination (keyset, not offset)
+- [x] Expense fields: amount, currency, date, payee, category, tags, payment method, notes. Attachments come in M4. **Changed:** project/cost center moves to M8 (funds); tags cover it until then
+- [x] Payment methods: Cash, Card, Bank transfer, Mobile money, Cheque, Other. Workspaces can add their own (e.g. "M-Pesa Till", "Equity card ••42")
+- [x] **Multi-currency:** the workspace has a default currency (fixed once it has expenses); each expense can use another currency with an exchange rate **typed by the person recording it** (no external rate service — decided 16 Dec 2026). Totals, budgets and the dashboard use the converted amount
+- [x] **Audit trail in the database (triggers), so no code path can skip it:**
+  - [x] `expense_versions`: a full snapshot of every version, with editor, time and reason
+  - [x] `audit_log`: append-only; `UPDATE`/`DELETE` revoked and blocked by trigger
+  - [x] "Delete" is **archive**: the record stays, is hidden by default, can be restored, and the reason is required
+- [x] Expense detail page shows a version timeline with field-level diffs (port from the prototype)
+- [x] Quick-add one-liner (Market) and duplicate warning (Market)
+- [x] Fast list: filters, saved filters, search, pagination (keyset, not offset)
 
 **Supabase / Vercel notes**
-- Generate types with `npx supabase gen types typescript` in CI. A type mismatch fails the build.
+- **Changed:** `supabase gen types` needs Docker or a linked project; types stay hand-written, and the database tests (PGlite) catch schema mismatches instead.
 - Index `(workspace_id, occurred_on desc)` and `(workspace_id, category_id)`.
 
 **Test gate**
 - Automated
-  - [ ] pgTAP: direct `DELETE` on expenses, versions or audit_log fails for **every** role, including owner and service role
-  - [ ] pgTAP: an `UPDATE` without a new version row is impossible (the trigger writes it)
-  - [ ] Unit: money parsing and formatting across KES, USD, JPY (0 decimals) and BHD (3 decimals); FX conversion rounding
-  - [ ] Unit: quick-add parser covers 20+ real phrasings, with a table-driven test
-  - [ ] E2E: create → edit (with reason) → archive → restore; the timeline shows 4 versions
+  - [x] Database (PGlite): direct `DELETE` on expenses, versions or audit_log fails for **every** role, including owner and service role
+  - [x] Database (PGlite): an `UPDATE` without a new version row is impossible (the trigger writes it)
+  - [x] Unit: money parsing and formatting across KES, USD, JPY (0 decimals) and BHD (3 decimals); FX conversion rounding
+  - [x] Unit: quick-add parser covers 20+ real phrasings, with a table-driven test
+  - [x] E2E (`tests/e2e/m2-expenses.spec.ts`): create → edit (with reason) → archive → restore = 4 versions; also USD-in-KES, quick add, duplicate warning, custom payment method, currency lock, saved views, keyset paging
 - Manual
   1. Add an expense in USD in a KES workspace. The list shows both amounts, and the dashboard total uses KES at the stored rate.
   2. Edit the amount. The reason field is required, and the timeline shows the old value, new value, who changed it and when.

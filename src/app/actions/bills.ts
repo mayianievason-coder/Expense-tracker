@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { isValidISODate, RECURRENCE_LABELS, type Recurrence } from "@/lib/dates";
-import { parseAmountToCents } from "@/lib/format";
+import { parseAmount } from "@/lib/money";
 import { PAYMENT_METHODS } from "@/lib/constants";
 import { generateReminders } from "@/lib/reminders";
 import { requirePermission } from "@/lib/workspace";
@@ -16,7 +16,7 @@ export async function saveBill(_: ActionState, formData: FormData): Promise<Acti
     const fieldErrors: Record<string, string> = {};
     const name = str(formData, "name", 100);
     if (!name) fieldErrors.name = "Name the payment, e.g. Rent or Electricity.";
-    const amount = parseAmountToCents(str(formData, "amount"));
+    const amount = parseAmount(str(formData, "amount"), workspace.currency);
     if (amount === null) fieldErrors.amount = "Enter an amount greater than zero.";
     const due = str(formData, "next_due_on");
     if (!isValidISODate(due)) fieldErrors.next_due_on = "Pick the next due date.";
@@ -54,8 +54,8 @@ export async function saveBill(_: ActionState, formData: FormData): Promise<Acti
 
 export async function payBill(_: ActionState, formData: FormData): Promise<ActionState> {
   try {
-    const { today } = await requirePermission("bill:pay");
-    const amount = parseAmountToCents(str(formData, "amount"));
+    const { today, workspace } = await requirePermission("bill:pay");
+    const amount = parseAmount(str(formData, "amount"), workspace.currency);
     if (amount === null) return { fieldErrors: { amount: "Enter the amount actually paid." } };
     const paidOn = str(formData, "paid_on") || today;
     if (!isValidISODate(paidOn)) return { fieldErrors: { paid_on: "Pick a valid date." } };

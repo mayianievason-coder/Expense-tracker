@@ -1,5 +1,6 @@
 import { daysBetween } from "./dates";
-import { formatDate, formatMoney } from "./format";
+import { formatDate } from "./format";
+import { formatMoney } from "./money";
 
 export type ReminderBill = { name: string; amount_minor: number; next_due_on: string; remind_days_before: number };
 

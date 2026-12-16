@@ -14,7 +14,7 @@ const FEATURES = [
   },
   {
     title: "A history that can't be rewritten",
-    body: "Transactions are never deleted. Every edit keeps the original, who changed it, when, and why. Voids are recorded, not erased.",
+    body: "Expenses are never deleted. Every edit keeps the original, who changed it, when, and why. Archived expenses stay in the record and can be restored.",
   },
   {
     title: "Shared, with clear roles",

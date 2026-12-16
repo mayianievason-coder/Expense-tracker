@@ -27,6 +27,11 @@ export type ExpenseRow = {
   id: string;
   amount_minor: number;
   currency: string;
+  /** Units of the workspace currency per 1 unit of `currency` (1 when they match). */
+  fx_rate: number;
+  /** The amount in the workspace currency; all totals use this. */
+  base_amount_minor: number;
+  tags: string[];
   occurred_on: string;
   payee: string;
   method: string;
@@ -94,17 +99,55 @@ export type ExpenseFilters = {
   category?: string;
   member?: string;
   q?: string;
+  tag?: string;
+  /** "voided" is the database value for archived expenses. */
   status?: "active" | "voided" | "all";
 };
 
 const EXPENSE_SELECT =
-  "id, amount_minor, currency, occurred_on, payee, method, notes, status, version, bill_id, created_by, created_at, category_id, " +
+  "id, amount_minor, currency, fx_rate, base_amount_minor, tags, occurred_on, payee, method, notes, status, version, " +
+  "bill_id, created_by, created_at, category_id, " +
   "category:categories(name, color), creator:profiles!expenses_created_by_fkey(name)";
 
 /** Characters that would break a PostgREST `or=` filter. */
-const sanitizeSearch = (q: string) => q.replace(/[,()*%\\]/g, " ").trim();
+const sanitizeSearch = (q: string) => q.replace(/[,()*%\\"]/g, " ").trim();
 
-export async function listExpenses(workspaceId: string, f: ExpenseFilters, limit = 500): Promise<ExpenseRow[]> {
+/** numeric columns may arrive as strings; normalize. */
+function normalizeExpense<T extends { fx_rate: number | string; tags: string[] | null }>(e: T): T {
+  return { ...e, fx_rate: Number(e.fx_rate), tags: e.tags ?? [] };
+}
+
+/** Position in the list, for keyset ("next page") pagination. */
+export type ExpenseCursor = { occurred_on: string; created_at: string; id: string };
+
+export function encodeCursor(e: ExpenseCursor): string {
+  return Buffer.from(JSON.stringify([e.occurred_on, e.created_at, e.id])).toString("base64url");
+}
+
+export function decodeCursor(s: string | undefined): ExpenseCursor | null {
+  if (!s) return null;
+  try {
+    const [occurred_on, created_at, id] = JSON.parse(Buffer.from(s, "base64url").toString("utf8"));
+    if (/^\d{4}-\d{2}-\d{2}$/.test(occurred_on) && typeof created_at === "string" && /^[0-9a-f-]{36}$/.test(id)) {
+      return { occurred_on, created_at, id };
+    }
+  } catch {
+    // A tampered or stale cursor just starts from the first page.
+  }
+  return null;
+}
+
+/**
+ * One page of expenses, newest first. Keyset pagination: each page continues
+ * strictly after `after` in (occurred_on, created_at, id) order, so pages are
+ * stable even while people add expenses.
+ */
+export async function listExpenses(
+  workspaceId: string,
+  f: ExpenseFilters,
+  opts: { limit?: number; after?: ExpenseCursor | null } = {},
+): Promise<{ rows: ExpenseRow[]; next: string | null }> {
+  const limit = opts.limit ?? 100;
   const supabase = await createClient();
   let q = supabase.from("expenses").select(EXPENSE_SELECT).eq("workspace_id", workspaceId);
   if (f.from) q = q.gte("occurred_on", f.from);
@@ -112,11 +155,28 @@ export async function listExpenses(workspaceId: string, f: ExpenseFilters, limit
   if (f.category === "none") q = q.is("category_id", null);
   else if (f.category) q = q.eq("category_id", f.category);
   if (f.member) q = q.eq("created_by", f.member);
+  if (f.tag) q = q.contains("tags", [f.tag]);
   const search = f.q ? sanitizeSearch(f.q) : "";
   if (search) q = q.or(`payee.ilike.*${search}*,notes.ilike.*${search}*`);
   if (f.status !== "all") q = q.eq("status", f.status ?? "active");
-  q = q.order("occurred_on", { ascending: false }).order("created_at", { ascending: false }).limit(limit);
-  return unwrap(await q) as unknown as ExpenseRow[];
+  const a = opts.after;
+  if (a) {
+    const t = `"${a.created_at}"`;
+    q = q.or(
+      `occurred_on.lt.${a.occurred_on},` +
+        `and(occurred_on.eq.${a.occurred_on},created_at.lt.${t}),` +
+        `and(occurred_on.eq.${a.occurred_on},created_at.eq.${t},id.lt.${a.id})`,
+    );
+  }
+  q = q
+    .order("occurred_on", { ascending: false })
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(limit + 1); // one extra row tells us whether there is a next page
+  const all = (unwrap(await q) as unknown as ExpenseRow[]).map(normalizeExpense);
+  const rows = all.slice(0, limit);
+  const next = all.length > limit ? encodeCursor(rows[rows.length - 1]) : null;
+  return { rows, next };
 }
 
 export async function sumExpenses(workspaceId: string, f: ExpenseFilters): Promise<{ total: number; count: number }> {
@@ -129,6 +189,7 @@ export async function sumExpenses(workspaceId: string, f: ExpenseFilters): Promi
       p_category: f.category ?? null,
       p_member: f.member ?? null,
       p_q: f.q ? sanitizeSearch(f.q) || null : null,
+      p_tag: f.tag ?? null,
     }),
   ) as { total: number; count: number }[];
   return { total: Number(rows[0]?.total ?? 0), count: Number(rows[0]?.count ?? 0) };
@@ -137,13 +198,18 @@ export async function sumExpenses(workspaceId: string, f: ExpenseFilters): Promi
 export async function getExpense(workspaceId: string, id: string): Promise<ExpenseRow | null> {
   const supabase = await createClient();
   const { data } = await supabase.from("expenses").select(EXPENSE_SELECT).eq("workspace_id", workspaceId).eq("id", id).maybeSingle();
-  return (data as unknown as ExpenseRow) ?? null;
+  return data ? normalizeExpense(data as unknown as ExpenseRow) : null;
 }
 
 export type Version = {
   id: string;
   version: number;
   amount_minor: number;
+  currency: string;
+  /** null on versions written before multi-currency existed */
+  fx_rate: number | null;
+  base_amount_minor: number | null;
+  tags: string[] | null;
   category_id: string | null;
   occurred_on: string;
   payee: string;
@@ -158,13 +224,74 @@ export type Version = {
 
 export async function getVersions(expenseId: string): Promise<Version[]> {
   const supabase = await createClient();
-  return unwrap(
+  const rows = unwrap(
     await supabase
       .from("expense_versions")
-      .select("id, version, amount_minor, category_id, occurred_on, payee, method, notes, status, change_type, change_note, changed_at, changer:profiles(name)")
+      .select(
+        "id, version, amount_minor, currency, fx_rate, base_amount_minor, tags, category_id, occurred_on, payee, method, " +
+          "notes, status, change_type, change_note, changed_at, changer:profiles(name)",
+      )
       .eq("expense_id", expenseId)
       .order("version", { ascending: false }),
   ) as unknown as Version[];
+  return rows.map((v) => ({ ...v, fx_rate: v.fx_rate == null ? null : Number(v.fx_rate) }));
+}
+
+export type Duplicate = { id: string; payee: string; occurred_on: string; amount_minor: number; currency: string; created_by_name: string };
+
+/** Active expenses that look like this one (same amount & currency, same payee, ±2 days). */
+export async function findDuplicates(
+  workspaceId: string,
+  e: { amount_minor: number; currency: string; payee: string; occurred_on: string },
+  excludeId?: string,
+): Promise<Duplicate[]> {
+  const supabase = await createClient();
+  return unwrap(
+    await supabase.rpc("find_duplicate_expenses", {
+      p_ws: workspaceId,
+      p_amount_minor: e.amount_minor,
+      p_currency: e.currency,
+      p_payee: e.payee,
+      p_occurred_on: e.occurred_on,
+      p_exclude: excludeId ?? null,
+    }),
+  ) as Duplicate[];
+}
+
+// ---------- payment methods & saved filters ----------
+
+export type PaymentMethod = { id: string; name: string; archived: boolean };
+
+export async function getPaymentMethods(workspaceId: string, includeArchived = false): Promise<PaymentMethod[]> {
+  const supabase = await createClient();
+  let q = supabase.from("payment_methods").select("id, name, archived").eq("workspace_id", workspaceId).order("name");
+  if (!includeArchived) q = q.eq("archived", false);
+  return unwrap(await q);
+}
+
+export type SavedFilter = { id: string; name: string; query: string };
+
+export async function getSavedFilters(workspaceId: string, userId: string): Promise<SavedFilter[]> {
+  const supabase = await createClient();
+  return unwrap(
+    await supabase
+      .from("saved_filters")
+      .select("id, name, query")
+      .eq("workspace_id", workspaceId)
+      .eq("user_id", userId)
+      .order("created_at"),
+  );
+}
+
+/** Whether a workspace has recorded any expense (its currency is then fixed). */
+export async function hasExpenses(workspaceId: string): Promise<boolean> {
+  const supabase = await createClient();
+  const { count, error } = await supabase
+    .from("expenses")
+    .select("id", { count: "exact", head: true })
+    .eq("workspace_id", workspaceId);
+  if (error) throw error;
+  return (count ?? 0) > 0;
 }
 
 // ---------- dashboard ----------

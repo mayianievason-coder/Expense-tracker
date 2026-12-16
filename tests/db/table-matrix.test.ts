@@ -31,11 +31,17 @@ const SPEC: Record<string, Record<Op, R[]>> = {
   // (notifications) or another member's row (profiles).
   notifications:    { select: MEMBERS, insert: none, update: MEMBERS, delete: none },
   profiles:         { select: MEMBERS, insert: none, update: none, delete: none },
+  payment_methods:  { select: MEMBERS, insert: ["owner", "admin"], update: ["owner", "admin"], delete: none },
+  // Saved filters are personal: each probe targets the caller's own filter.
+  saved_filters:    { select: MEMBERS, insert: MEMBERS, update: none, delete: MEMBERS },
 };
 
 let db: PGlite;
 const ids = {} as Record<R | "target", string>;
-const f = {} as { ws: string; category: string; bill: string; expense: string; invite: string; versionId: string; auditSeq: number };
+const f = {} as {
+  ws: string; category: string; bill: string; expense: string; invite: string; versionId: string; auditSeq: number;
+  method: string;
+};
 
 beforeAll(async () => {
   db = await createTestDb();
@@ -60,6 +66,13 @@ beforeAll(async () => {
   )).rows[0].code;
   f.versionId = (await db.query<{ id: string }>("select id from expense_versions where expense_id = $1", [f.expense])).rows[0].id;
   f.auditSeq = (await db.query<{ seq: number }>("select seq from audit_log where workspace_id = $1 limit 1", [f.ws])).rows[0].seq;
+  f.method = (await as(db, user(ids.owner), (tx) =>
+    tx.query<{ id: string }>("insert into payment_methods (workspace_id, name) values ($1, 'M-Pesa Till') returning id", [f.ws]),
+  )).rows[0].id;
+  // Everyone (outsider included) gets a saved filter of their own in this workspace.
+  for (const r of ROLES) {
+    await db.query("insert into saved_filters (workspace_id, user_id, name, query) values ($1, $2, 'Mine', 'q=x')", [f.ws, ids[r]]);
+  }
   for (const r of ROLES) {
     await db.query(
       "insert into notifications (user_id, workspace_id, kind, title, body) values ($1, $2, 'test', 'T', 'B')",
@@ -125,6 +138,18 @@ function probe(table: string, op: Op, me: string): [string, unknown[]] {
       insert: ["insert into notifications (user_id, workspace_id, kind, title, body) values ($1, $2, 'x', 'x', 'x') returning 1", [me, ws]],
       update: ["update notifications set read_at = now() where user_id = $1 returning 1", [me]],
       delete: ["delete from notifications where user_id = $1 returning 1", [me]],
+    },
+    payment_methods: {
+      select: ["select 1 from payment_methods where id = $1", [f.method]],
+      insert: ["insert into payment_methods (workspace_id, name) values ($1, 'Equity card 42') returning 1", [ws]],
+      update: ["update payment_methods set archived = true where id = $1 returning 1", [f.method]],
+      delete: ["delete from payment_methods where id = $1 returning 1", [f.method]],
+    },
+    saved_filters: {
+      select: ["select 1 from saved_filters where user_id = $1", [me]],
+      insert: ["insert into saved_filters (workspace_id, name, query) values ($1, 'New', 'q=y') returning 1", [ws]],
+      update: ["update saved_filters set name = 'Renamed' where user_id = $1 returning 1", [me]],
+      delete: ["delete from saved_filters where user_id = $1 returning 1", [me]],
     },
     profiles: {
       select: ["select 1 from profiles where id = $1", [ids.target]],

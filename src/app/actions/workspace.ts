@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { requireUser } from "@/lib/auth";
 import { ROLE_LABELS, WORKSPACE_TYPES, type Role, type WorkspaceType } from "@/lib/constants";
-import { CURRENCIES } from "@/lib/format";
+import { CURRENCIES } from "@/lib/money";
 import { isValidTimeZone } from "@/lib/dates";
 import { listWorkspaces, requireContext, requirePermission, WORKSPACE_COOKIE } from "@/lib/workspace";
 import { check, str, toActionError, type ActionState } from "@/lib/actions";

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { formatMoney, formatMoneyCompact } from "@/lib/format";
+import { formatMoney, formatMoneyCompact } from "@/lib/money";
 
 /**
  * Single-series vertical bar chart (monthly totals). One hue, thin bars with

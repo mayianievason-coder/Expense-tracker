@@ -45,11 +45,13 @@ const PROBES: Record<Permission, (tx: Transaction, role: Role) => Promise<boolea
   "expense:create": async (tx) =>
     (await tx.query("insert into expenses (workspace_id, amount_minor, currency, occurred_on, payee, method) values ($1, 1, 'KES', '2026-12-01', 'p', 'Cash') returning 1", [ws])).rows.length === 1,
   "expense:edit-any": async (tx) =>
-    (await tx.query<{ ok: boolean }>("select update_expense($1, 999, null, '2026-12-01', 'x', 'Cash', null, 'probe') as ok", [othersExpense])).rows[0].ok,
+    (await tx.query<{ ok: boolean }>("select update_expense($1, 999, 'KES', 1, null, '2026-12-01', 'x', 'Cash', null, '{}', 'probe') as ok", [othersExpense])).rows[0].ok,
   "bill:pay": async (tx) =>
     (await tx.query("select pay_bill($1, 100, '2027-01-01', 'Cash', null)", [bill])).rows.length === 1,
   "bill:manage": async (tx) =>
     (await tx.query("insert into bills (workspace_id, name, amount_minor, next_due_on, recurrence) values ($1, 'B', 1, '2027-01-01', 'once') returning 1", [ws])).rows.length === 1,
+  "method:manage": async (tx) =>
+    (await tx.query("insert into payment_methods (workspace_id, name) values ($1, 'Probe till') returning 1", [ws])).rows.length === 1,
   "category:manage": async (tx) =>
     (await tx.query("insert into categories (workspace_id, name, color) values ($1, 'C', '#2a78d6') returning 1", [ws])).rows.length === 1,
   "member:invite": async (tx) =>

@@ -1,8 +1,23 @@
 import "server-only";
 import { PermissionError } from "./workspace";
 
+export type DuplicateMatch = {
+  id: string;
+  payee: string;
+  occurred_on: string;
+  amount_minor: number;
+  currency: string;
+  created_by_name: string;
+};
+
 export type ActionState =
-  | { error?: string; success?: string; fieldErrors?: Record<string, string> }
+  | {
+      error?: string;
+      success?: string;
+      fieldErrors?: Record<string, string>;
+      /** Possible duplicates found; the form asks before saving anyway. */
+      duplicates?: DuplicateMatch[];
+    }
   | undefined;
 
 export function str(formData: FormData, key: string, max = 500): string {

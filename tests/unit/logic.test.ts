@@ -1,22 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { formatMoney, parseAmountToCents, parseTimestamp } from "@/lib/format";
+import { parseTimestamp } from "@/lib/format";
+import { formatMoney } from "@/lib/money";
 import { addMonths, isValidISODate, isValidTimeZone, nextOccurrence, todayIn } from "@/lib/dates";
 import { reminderFor } from "@/lib/reminder-text";
 import { describeAudit } from "@/lib/audit";
 
-describe("parseAmountToCents", () => {
-  test.each([
-    ["1250.50", 125050],
-    ["1,250.50", 125050],
-    [" 99 ", 9900],
-    ["0.01", 1],
-    ["1000000", 100000000],
-  ])("%s → %i", (input, expected) => expect(parseAmountToCents(input)).toBe(expected));
-
-  test.each(["", "0", "-5", "abc", "1.234", "1e5", "12..3"])("rejects %j", (input) => {
-    expect(parseAmountToCents(input)).toBeNull();
-  });
-});
+// Amount parsing and formatting are covered in money-quickadd.test.ts.
 
 describe("parseTimestamp", () => {
   test("Postgres timestamptz keeps its offset", () => {
@@ -79,9 +68,9 @@ describe("reminderFor", () => {
 
 describe("describeAudit", () => {
   const names = new Map([["u1", "Grace"], ["u2", "Brian"]]);
-  const expense = { id: "e1", payee: "Naivas", amount_minor: 125050, status: "active", occurred_on: "2026-12-01", method: "Cash" };
+  const expense = { id: "e1", payee: "Naivas", amount_minor: 125050, currency: "KES", status: "active", occurred_on: "2026-12-01", method: "Cash" };
 
-  test("expense recorded, edited, voided", () => {
+  test("expense recorded, edited, archived", () => {
     expect(describeAudit({ entity_type: "expenses", entity_id: "e1", action: "insert", old_data: null, new_data: expense }, "KES", names))
       .toEqual({ summary: `recorded ${formatMoney(125050, "KES")} to Naivas`, href: "/transactions/e1" });
     const edited = describeAudit(
@@ -89,11 +78,11 @@ describe("describeAudit", () => {
       "KES", names,
     );
     expect(edited.summary).toContain(`amount ${formatMoney(125050, "KES")} → ${formatMoney(130000, "KES")}`);
-    const voided = describeAudit(
+    const archived = describeAudit(
       { entity_type: "expenses", entity_id: "e1", action: "update", old_data: expense, new_data: { ...expense, status: "voided" } },
       "KES", names,
     );
-    expect(voided.summary).toBe(`voided ${formatMoney(125050, "KES")} to Naivas`);
+    expect(archived.summary).toBe(`archived ${formatMoney(125050, "KES")} to Naivas`);
   });
 
   test("membership changes name the right person", () => {

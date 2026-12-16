@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { can, requireContext } from "@/lib/workspace";
 import { addDays, RECURRENCE_LABELS } from "@/lib/dates";
-import { centsToInput, formatDate } from "@/lib/format";
+import { formatDate } from "@/lib/format";
+import { amountToInput } from "@/lib/money";
 import { getCategories, getMembers, listBills, type Bill } from "@/lib/queries";
 import { setBillActive } from "@/app/actions/bills";
 import { BillForm, Disclosure, PayBillForm } from "@/components/forms";
@@ -71,7 +72,7 @@ export default async function BillsPage() {
                         <span>{b.assignee ? `Responsible: ${b.assignee.name}` : "Anyone can pay"}</span>
                         <span>Reminds {b.remind_days_before === 0 ? "on the day" : `${b.remind_days_before}d before`}</span>
                       </div>
-                      {canPay && <div className="mt-3"><PayBillForm id={b.id} amount={centsToInput(b.amount_minor)} currency={workspace.currency} /></div>}
+                      {canPay && <div className="mt-3"><PayBillForm id={b.id} amount={amountToInput(b.amount_minor, workspace.currency)} currency={workspace.currency} /></div>}
                     </div>
                     <Money cents={b.amount_minor} currency={workspace.currency} className="text-base font-semibold sm:text-right" />
                   </li>

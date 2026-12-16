@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { CATEGORY_COLORS } from "@/lib/constants";
-import { parseAmountToCents } from "@/lib/format";
+import { parseAmount } from "@/lib/money";
 import { requirePermission } from "@/lib/workspace";
 import { check, optStr, str, toActionError, type ActionState } from "@/lib/actions";
 
@@ -16,7 +16,7 @@ export async function saveCategory(_: ActionState, formData: FormData): Promise<
     const color = str(formData, "color");
     if (!CATEGORY_COLORS.includes(color)) return { fieldErrors: { color: "Choose a color." } };
     const budgetInput = str(formData, "budget");
-    const budget = budgetInput ? parseAmountToCents(budgetInput) : null;
+    const budget = budgetInput ? parseAmount(budgetInput, workspace.currency) : null;
     if (budgetInput && budget === null) return { fieldErrors: { budget: "Enter a monthly amount, or leave blank." } };
 
     const supabase = await createClient();

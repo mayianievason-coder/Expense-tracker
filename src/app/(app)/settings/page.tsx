@@ -1,11 +1,13 @@
 import { can, requireContext } from "@/lib/workspace";
 import { listTimeZones } from "@/lib/dates";
 import { formatDate } from "@/lib/format";
-import { getMembers } from "@/lib/queries";
-import { ROLE_LABELS, WORKSPACE_TYPES } from "@/lib/constants";
+import { getMembers, getPaymentMethods, hasExpenses } from "@/lib/queries";
+
+import { setPaymentMethodArchived } from "@/app/actions/payment-methods";
+import { PAYMENT_METHODS, ROLE_LABELS, WORKSPACE_TYPES } from "@/lib/constants";
 import { archiveWorkspace, leaveWorkspace, restoreWorkspace } from "@/app/actions/workspace";
-import { SubmitButton, TransferOwnershipForm, WorkspaceSettingsForm } from "@/components/forms";
-import { Card, Notice, PageHeader, RoleBadge } from "@/components/ui";
+import { PaymentMethodForm, SubmitButton, TransferOwnershipForm, WorkspaceSettingsForm } from "@/components/forms";
+import { Badge, Card, Notice, PageHeader, RoleBadge } from "@/components/ui";
 
 export const metadata = { title: "Settings" };
 
@@ -13,7 +15,12 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
   const { user, workspace, archived } = await requireContext();
   const { error } = await searchParams;
   const isOwner = can(workspace.role, "workspace:settings");
-  const members = isOwner ? await getMembers(workspace.id) : [];
+  const canManageMethods = can(workspace.role, "method:manage");
+  const [members, methods, locked] = await Promise.all([
+    isOwner ? getMembers(workspace.id) : Promise.resolve([]),
+    getPaymentMethods(workspace.id, true),
+    hasExpenses(workspace.id),
+  ]);
   const candidates = members.filter((m) => m.id !== user.id).map((m) => ({ id: m.id, name: m.name, role: ROLE_LABELS[m.role] }));
   const restorable = archived.filter((w) => w.role === "owner");
 
@@ -30,13 +37,43 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
         <div className="mb-4 flex flex-wrap items-center gap-2 text-sm text-ink-2">
           {WORKSPACE_TYPES.find((t) => t.value === workspace.type)?.label} workspace · your role: <RoleBadge role={workspace.role} />
         </div>
-        <WorkspaceSettingsForm workspace={workspace} timezones={listTimeZones()} disabled={!isOwner} />
+        <WorkspaceSettingsForm workspace={workspace} timezones={listTimeZones()} disabled={!isOwner} currencyLocked={locked} />
         {!isOwner && <p className="mt-3 text-xs text-ink-3">Only owners can change these settings.</p>}
+      </Card>
+
+      <Card title="Payment methods" className="mt-6">
+        <p className="text-sm text-ink-2">
+          Built in: {PAYMENT_METHODS.join(", ")}. Add your own so everyone records them the same way — e.g. a till
+          number or a specific card.
+        </p>
+        {methods.length > 0 && (
+          <ul className="mt-3 flex flex-col divide-y divide-line rounded-lg border border-line">
+            {methods.map((m) => (
+              <li key={m.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                <span className={m.archived ? "text-ink-3" : ""}>
+                  {m.name} {m.archived && <Badge>Archived</Badge>}
+                </span>
+                {canManageMethods && (
+                  <form action={setPaymentMethodArchived}>
+                    <input type="hidden" name="id" value={m.id} />
+                    <input type="hidden" name="archived" value={m.archived ? "0" : "1"} />
+                    <button className="btn btn-ghost btn-sm">{m.archived ? "Restore" : "Archive"}</button>
+                  </form>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {canManageMethods ? (
+          <div className="mt-4"><PaymentMethodForm /></div>
+        ) : (
+          <p className="mt-3 text-xs text-ink-3">Owners and admins can add payment methods.</p>
+        )}
       </Card>
 
       <Card title="Data & history" className="mt-6">
         <ul className="flex list-inside list-disc flex-col gap-1.5 text-sm text-ink-2">
-          <li>Expenses can be corrected or voided, but never deleted. Every version is kept with who changed it and why.</li>
+          <li>Expenses can be corrected or archived, but never deleted. Every version is kept with who changed it and why.</li>
           <li>The activity log is append-only; not even owners can edit or remove entries.</li>
           <li>You can export all expenses as CSV from the Expenses page at any time.</li>
         </ul>

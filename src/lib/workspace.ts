@@ -68,6 +68,7 @@ export type Permission =
   | "bill:pay"
   | "bill:manage"
   | "category:manage"
+  | "method:manage"
   | "member:invite"
   | "member:invite-admin"
   | "member:manage"
@@ -75,10 +76,10 @@ export type Permission =
 
 export const PERMISSIONS: Record<Role, Permission[]> = {
   owner: [
-    "expense:create", "expense:edit-any", "bill:pay", "bill:manage", "category:manage",
+    "expense:create", "expense:edit-any", "bill:pay", "bill:manage", "category:manage", "method:manage",
     "member:invite", "member:invite-admin", "member:manage", "workspace:settings",
   ],
-  admin: ["expense:create", "expense:edit-any", "bill:pay", "bill:manage", "category:manage", "member:invite"],
+  admin: ["expense:create", "expense:edit-any", "bill:pay", "bill:manage", "category:manage", "method:manage", "member:invite"],
   approver: [], // reviews expenses; approval actions arrive in Milestone 5
   member: ["expense:create", "bill:pay"],
   viewer: [],

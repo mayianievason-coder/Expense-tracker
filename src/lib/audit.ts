@@ -1,4 +1,5 @@
-import { formatDate, formatMoney } from "./format";
+import { formatDate } from "./format";
+import { formatMoney } from "./money";
 import { RECURRENCE_LABELS, type Recurrence } from "./dates";
 import { ROLE_LABELS, type Role } from "./constants";
 
@@ -32,21 +33,26 @@ export function describeAudit(row: AuditInput, currency: string, names: Map<stri
   switch (row.entity_type) {
     case "expenses": {
       const href = `/transactions/${row.entity_id}`;
+      // Expenses carry their own currency (it may differ from the workspace's).
+      const amt = (d: Data) => formatMoney(n(d, "amount_minor"), s(d, "currency") || currency);
       if (action === "insert") {
         return nw?.bill_id
-          ? { summary: `paid ${money(nw)} to ${s(nw, "payee")} (scheduled bill)`, href }
-          : { summary: `recorded ${money(nw)} to ${s(nw, "payee")}`, href };
+          ? { summary: `paid ${amt(nw)} to ${s(nw, "payee")} (scheduled bill)`, href }
+          : { summary: `recorded ${amt(nw)} to ${s(nw, "payee")}`, href };
       }
       if (changed(o, nw, "status")) {
-        const verb = s(nw, "status") === "voided" ? "voided" : "restored";
-        return { summary: `${verb} ${money(o)} to ${s(o, "payee")}`, href };
+        // "voided" is the stored status for an archived expense.
+        const verb = s(nw, "status") === "voided" ? "archived" : "restored";
+        return { summary: `${verb} ${amt(o)} to ${s(o, "payee")}`, href };
       }
       const parts: string[] = [];
-      if (changed(o, nw, "amount_minor")) parts.push(`amount ${money(o)} → ${money(nw)}`);
+      if (changed(o, nw, "amount_minor") || changed(o, nw, "currency")) parts.push(`amount ${amt(o)} → ${amt(nw)}`);
+      if (changed(o, nw, "fx_rate") && s(nw, "currency") !== currency) parts.push(`rate ${s(o, "fx_rate")} → ${s(nw, "fx_rate")}`);
       if (changed(o, nw, "payee")) parts.push(`payee "${s(o, "payee")}" → "${s(nw, "payee")}"`);
       if (changed(o, nw, "occurred_on")) parts.push(`date ${s(o, "occurred_on")} → ${s(nw, "occurred_on")}`);
       if (changed(o, nw, "category_id")) parts.push("category");
       if (changed(o, nw, "method")) parts.push(`method ${s(o, "method")} → ${s(nw, "method")}`);
+      if (changed(o, nw, "tags")) parts.push("tags");
       if (changed(o, nw, "notes")) parts.push("notes");
       return { summary: `edited an expense to ${s(nw, "payee")}${parts.length ? ` (${parts.join("; ")})` : ""}`, href };
     }
@@ -107,6 +113,13 @@ export function describeAudit(row: AuditInput, currency: string, names: Map<stri
       if (changed(o, nw, "timezone")) parts.push(`timezone ${s(o, "timezone")} → ${s(nw, "timezone")}`);
       if (changed(o, nw, "fiscal_year_start")) parts.push(`financial year now starts in month ${s(nw, "fiscal_year_start")}`);
       return { summary: `updated workspace settings${parts.length ? ` (${parts.join("; ")})` : ""}` };
+    }
+
+    case "payment_methods": {
+      const name = s(nw ?? o, "name");
+      if (action === "insert") return { summary: `added payment method ${name}` };
+      if (changed(o, nw, "archived")) return { summary: `${nw?.archived ? "archived" : "restored"} payment method ${name}` };
+      return { summary: `renamed payment method ${s(o, "name")} → ${name}` };
     }
 
     default:

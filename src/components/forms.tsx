@@ -8,12 +8,16 @@ import { useFormStatus } from "react-dom";
 import type { ActionState } from "@/lib/actions";
 import type { Category, Member } from "@/lib/queries";
 import { CATEGORY_COLORS, PAYMENT_METHODS, WORKSPACE_TYPES } from "@/lib/constants";
-import { CURRENCIES as CURRENCIES_LIST } from "@/lib/format";
+import Link from "next/link";
+import { CURRENCIES as CURRENCIES_LIST, convertMinor, currencyExponent, formatMoney, parseAmount, parseRate } from "@/lib/money";
+import { parseQuickAdd, type QuickAddContext } from "@/lib/quick-add";
+import { tagsToInput } from "@/lib/tags";
 import { RECURRENCE_LABELS, today } from "@/lib/dates";
 import { createWorkspaceAction, createInvite, transferOwnership, updateWorkspace } from "@/app/actions/workspace";
 import { createTransactionAction, editTransactionAction, setStatusAction } from "@/app/actions/transactions";
 import { payBill, saveBill } from "@/app/actions/bills";
 import { saveCategory } from "@/app/actions/categories";
+import { addPaymentMethod } from "@/app/actions/payment-methods";
 import { Field, Notice } from "./ui";
 
 type Action = (state: ActionState, formData: FormData) => Promise<ActionState>;
@@ -156,10 +160,12 @@ export function CreateWorkspaceForm({ defaultName, timezones }: { defaultName?: 
   );
 }
 
-export function WorkspaceSettingsForm({ workspace, timezones, disabled }: {
+export function WorkspaceSettingsForm({ workspace, timezones, disabled, currencyLocked }: {
   workspace: { name: string; currency: string; timezone: string; fiscal_year_start: number };
   timezones: string[];
   disabled: boolean;
+  /** True once the workspace has expenses: changing currency would break stored conversions. */
+  currencyLocked: boolean;
 }) {
   const { state, formAction, pending, err, invalid } = useForm(updateWorkspace);
   return (
@@ -170,10 +176,24 @@ export function WorkspaceSettingsForm({ workspace, timezones, disabled }: {
           <Field label="Workspace name" name="name" error={err("name")}>
             <input id="name" name="name" className="input" defaultValue={workspace.name} required {...invalid("name")} />
           </Field>
-          <Field label="Currency" name="currency" error={err("currency")} hint="Changing currency relabels amounts; it does not convert them.">
-            <select id="currency" name="currency" className="input" defaultValue={workspace.currency}>
-              {CURRENCIES_LIST.map((c) => <option key={c}>{c}</option>)}
-            </select>
+          <Field
+            label="Currency"
+            name="currency"
+            error={err("currency")}
+            hint={currencyLocked
+              ? "Fixed: this workspace has expenses, and totals are kept in this currency."
+              : "Totals and budgets are kept in this currency. It's fixed once the first expense is recorded."}
+          >
+            {currencyLocked ? (
+              <>
+                <input type="hidden" name="currency" value={workspace.currency} />
+                <input id="currency" className="input" value={workspace.currency} disabled readOnly />
+              </>
+            ) : (
+              <select id="currency" name="currency" className="input" defaultValue={workspace.currency}>
+                {CURRENCIES_LIST.map((c) => <option key={c}>{c}</option>)}
+              </select>
+            )}
           </Field>
         </div>
         <TimeZoneAndYearFields timezones={timezones} timezone={workspace.timezone} fiscalYearStart={workspace.fiscal_year_start} err={err} />
@@ -233,37 +253,160 @@ export function InviteForm({ canInviteAdmin }: { canInviteAdmin: boolean }) {
   );
 }
 
-// ---------- transactions ----------
+// ---------- expenses ----------
 
 export type TxDefaults = {
   id?: string;
   amount?: string;
+  currency?: string;
+  fx_rate?: string;
   occurred_on?: string;
   payee?: string;
   method?: string;
   category_id?: string | null;
   notes?: string | null;
+  tags?: string;
 };
 
-export function TransactionForm({ categories, defaults, currency, saved }: {
+type ExpenseFormProps = {
   categories: Category[];
   defaults?: TxDefaults;
+  /** The workspace's currency; totals are kept in it. */
   currency: string;
+  /** Today in the workspace's timezone (default date). */
+  today: string;
+  customMethods: string[];
   saved?: boolean;
-}) {
+};
+
+/** Add or correct an expense. New expenses get a quick-add line above the form. */
+export function TransactionForm(props: ExpenseFormProps) {
+  const editing = Boolean(props.defaults?.id);
+  const [prefill, setPrefill] = useState<TxDefaults | undefined>(undefined);
+  const [formKey, setFormKey] = useState(0);
+  return (
+    <div className="flex flex-col gap-4">
+      {!editing && (
+        <QuickAdd
+          context={{ today: props.today, categories: props.categories, customMethods: props.customMethods }}
+          onFill={(d) => {
+            setPrefill(d);
+            setFormKey((k) => k + 1); // re-mount the form with the parsed values
+          }}
+        />
+      )}
+      <ExpenseForm key={formKey} {...props} defaults={prefill ?? props.defaults} />
+    </div>
+  );
+}
+
+function QuickAdd({ context, onFill }: { context: QuickAddContext; onFill: (d: TxDefaults) => void }) {
+  const [text, setText] = useState("");
+  const [filled, setFilled] = useState<string | null>(null);
+  function fill() {
+    const r = parseQuickAdd(text, context);
+    onFill({
+      amount: r.amount, currency: r.currency, payee: r.payee, method: r.method, category_id: r.categoryId,
+      occurred_on: r.date, tags: r.tags.length ? tagsToInput(r.tags) : undefined,
+    });
+    const found = [r.amount && "amount", r.currency && "currency", r.payee && "payee", r.method && "method",
+      r.categoryId && "category", r.date && "date", r.tags.length && "tags"].filter(Boolean);
+    setFilled(found.length ? `Filled in ${found.join(", ")}. Check them, then save.` : "Couldn't read that line — fill in the form below.");
+  }
+  return (
+    <div className="rounded-lg border border-line bg-surface-2 p-3">
+      <label htmlFor="quick-add" className="text-sm font-medium">Quick add</label>
+      <div className="mt-1 flex gap-2">
+        <input
+          id="quick-add"
+          className="input"
+          placeholder="e.g. 1200 lunch mpesa yesterday #team"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              fill();
+            }
+          }}
+        />
+        <button type="button" className="btn btn-secondary" onClick={fill} disabled={!text.trim()}>Fill in</button>
+      </div>
+      <p className="mt-1 text-xs text-ink-3" role="status">
+        {filled ?? "Type the amount, who you paid and how, in any order. Nothing is saved until you press Save."}
+      </p>
+    </div>
+  );
+}
+
+function ExpenseForm({ categories, defaults, currency: wsCurrency, today: todayDate, customMethods, saved }: ExpenseFormProps) {
   const editing = Boolean(defaults?.id);
   const { state, formAction, pending, err, invalid } = useForm(editing ? editTransactionAction : createTransactionAction);
+  const [currency, setCurrency] = useState(defaults?.currency ?? wsCurrency);
+  const [amount, setAmount] = useState(defaults?.amount ?? "");
+  const [rate, setRate] = useState(defaults?.fx_rate ?? "");
+  const foreign = currency !== wsCurrency;
+  const minor = parseAmount(amount, currency);
+  const rateValue = parseRate(rate);
+  const preview = foreign && minor !== null && rateValue !== null ? formatMoney(convertMinor(minor, currency, wsCurrency, rateValue), wsCurrency) : null;
+  const decimals = currencyExponent(currency);
+
   return (
     <ActionForm action={formAction} pending={pending} className="flex flex-col gap-4">
       {saved && !state && <Notice tone="good">Saved. Record the next one below.</Notice>}
       <Messages state={state} />
+      {state?.duplicates && (
+        <div role="alert" className="rounded-lg border border-warn/30 bg-warn-soft p-3 text-sm text-warn">
+          <p className="font-medium">This looks like it may already be recorded:</p>
+          <ul className="mt-1 list-inside list-disc">
+            {state.duplicates.map((d) => (
+              <li key={d.id}>
+                <Link href={`/transactions/${d.id}`} target="_blank" className="underline">
+                  {formatMoney(d.amount_minor, d.currency)} to {d.payee}
+                </Link>{" "}
+                on {d.occurred_on}, recorded by {d.created_by_name}
+              </li>
+            ))}
+          </ul>
+          <div className="mt-2 flex gap-2">
+            <SubmitButton className="btn btn-secondary btn-sm" name="confirm_duplicate" value="1" pendingText="Saving…">
+              Save anyway — it&apos;s a separate expense
+            </SubmitButton>
+          </div>
+        </div>
+      )}
       {editing && <input type="hidden" name="id" value={defaults!.id} />}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label={`Amount (${currency})`} name="amount" error={err("amount")}>
-          <input id="amount" name="amount" inputMode="decimal" className="input tabular" placeholder="0.00" defaultValue={defaults?.amount} required autoFocus={!editing} {...invalid("amount")} />
+      <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
+        <Field label="Amount" name="amount" error={err("amount")}>
+          <input
+            id="amount" name="amount" inputMode="decimal" className="input tabular"
+            placeholder={decimals === 0 ? "0" : `0.${"0".repeat(decimals)}`}
+            value={amount} onChange={(e) => setAmount(e.target.value)}
+            required autoFocus={!editing && !defaults} {...invalid("amount")}
+          />
         </Field>
+        <Field label="Currency" name="currency" error={err("currency")}>
+          <select id="currency" name="currency" className="input" value={currency} onChange={(e) => setCurrency(e.target.value)}>
+            {CURRENCIES_LIST.map((c) => <option key={c}>{c}</option>)}
+          </select>
+        </Field>
+      </div>
+      {foreign && (
+        <Field
+          label={`Exchange rate: 1 ${currency} = how many ${wsCurrency}?`}
+          name="fx_rate"
+          error={err("fx_rate")}
+          hint={preview ? `= ${preview}. Totals and budgets use this amount.` : "Use the rate you actually paid (check your bank or M-Pesa message)."}
+        >
+          <input
+            id="fx_rate" name="fx_rate" inputMode="decimal" className="input tabular" placeholder="e.g. 129.45"
+            value={rate} onChange={(e) => setRate(e.target.value)} required {...invalid("fx_rate")}
+          />
+        </Field>
+      )}
+      <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Date" name="occurred_on" error={err("occurred_on")}>
-          <input id="occurred_on" name="occurred_on" type="date" className="input" defaultValue={defaults?.occurred_on ?? today()} required {...invalid("occurred_on")} />
+          <input id="occurred_on" name="occurred_on" type="date" className="input" defaultValue={defaults?.occurred_on ?? todayDate} required {...invalid("occurred_on")} />
         </Field>
         <Field label="Paid to" name="payee" error={err("payee")}>
           <input id="payee" name="payee" className="input" placeholder="Shop, person or company" defaultValue={defaults?.payee} required {...invalid("payee")} />
@@ -275,11 +418,24 @@ export function TransactionForm({ categories, defaults, currency, saved }: {
           </select>
         </Field>
         <Field label="Payment method" name="method" error={err("method")}>
-          <select id="method" name="method" className="input" defaultValue={defaults?.method ?? "Card"}>
-            {PAYMENT_METHODS.map((m) => <option key={m}>{m}</option>)}
+          <select id="method" name="method" className="input" defaultValue={defaults?.method ?? "Mobile money"}>
+            <optgroup label="Common">
+              {PAYMENT_METHODS.map((m) => <option key={m}>{m}</option>)}
+            </optgroup>
+            {customMethods.length > 0 && (
+              <optgroup label="This workspace">
+                {customMethods.map((m) => <option key={m}>{m}</option>)}
+              </optgroup>
+            )}
+            {defaults?.method && ![...PAYMENT_METHODS, ...customMethods].includes(defaults.method) && (
+              <option>{defaults.method}</option>
+            )}
           </select>
         </Field>
       </div>
+      <Field label="Tags" name="tags" error={err("tags")} hint="Optional. Group expenses across categories, e.g. #trip-mombasa #q3-event">
+        <input id="tags" name="tags" className="input" placeholder="#trip-mombasa" defaultValue={defaults?.tags ?? ""} {...invalid("tags")} />
+      </Field>
       <Field label="Notes" name="notes" hint="Optional — receipt number, what it was for, who it was shared with.">
         <textarea id="notes" name="notes" rows={2} className="input" defaultValue={defaults?.notes ?? ""} />
       </Field>
@@ -300,25 +456,26 @@ export function TransactionForm({ categories, defaults, currency, saved }: {
   );
 }
 
+/** Archive (stored as "voided") or restore an expense, with a reason that's kept forever. */
 export function StatusForm({ id, status }: { id: string; status: "active" | "voided" }) {
   const { state, formAction, pending, err, invalid } = useForm(setStatusAction);
-  const voiding = status === "active";
+  const archiving = status === "active";
   return (
     <ActionForm action={formAction} pending={pending} className="flex flex-col gap-3">
       <Messages state={state} />
       <input type="hidden" name="id" value={id} />
-      <input type="hidden" name="status" value={voiding ? "voided" : "active"} />
+      <input type="hidden" name="status" value={archiving ? "voided" : "active"} />
       <Field
-        label={voiding ? "Reason for voiding" : "Reason for restoring"}
+        label={archiving ? "Reason for archiving" : "Reason for restoring"}
         name={`reason-${status}`}
         error={err("reason")}
-        hint={voiding ? "Voided transactions stop counting toward totals but are never erased." : undefined}
+        hint={archiving ? "Archived expenses stop counting toward totals. Nothing is erased, and it can be restored." : undefined}
       >
-        <input id={`reason-${status}`} name="reason" className="input" placeholder={voiding ? "e.g. Duplicate entry" : "e.g. Voided by mistake"} required {...invalid("reason")} />
+        <input id={`reason-${status}`} name="reason" className="input" placeholder={archiving ? "e.g. Duplicate entry" : "e.g. Archived by mistake"} required {...invalid("reason")} />
       </Field>
       <div>
-        <SubmitButton className={voiding ? "btn btn-danger" : "btn btn-secondary"} pendingText="Saving…">
-          {voiding ? "Void transaction" : "Restore transaction"}
+        <SubmitButton className={archiving ? "btn btn-danger" : "btn btn-secondary"} pendingText="Saving…">
+          {archiving ? "Archive expense" : "Restore expense"}
         </SubmitButton>
       </div>
     </ActionForm>
@@ -528,5 +685,24 @@ export function Disclosure({ summary, defaultOpen = false, children, className =
       <summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold">{summary}</summary>
       {children}
     </details>
+  );
+}
+
+export function PaymentMethodForm() {
+  const { state, formAction, pending, err, invalid } = useForm(addPaymentMethod);
+  const ref = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (state?.success) ref.current?.reset();
+  }, [state]);
+  return (
+    <ActionForm ref={ref} action={formAction} pending={pending} className="flex flex-col gap-2">
+      <Messages state={state} />
+      <div className="flex flex-wrap items-end gap-2">
+        <Field label="New payment method" name="method-name" error={err("name")}>
+          <input id="method-name" name="name" className="input" placeholder="e.g. M-Pesa Till 123456" required {...invalid("name")} />
+        </Field>
+        <SubmitButton className="btn btn-secondary" pendingText="Adding…">Add</SubmitButton>
+      </div>
+    </ActionForm>
   );
 }

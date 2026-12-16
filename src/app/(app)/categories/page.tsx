@@ -1,6 +1,6 @@
 import { can, requireContext } from "@/lib/workspace";
 import { monthEnd, monthLabel, monthStart } from "@/lib/dates";
-import { centsToInput } from "@/lib/format";
+import { amountToInput } from "@/lib/money";
 import { getCategories, spendByCategory } from "@/lib/queries";
 import { setCategoryArchived } from "@/app/actions/categories";
 import { CategoryForm } from "@/components/forms";
@@ -48,7 +48,7 @@ export default async function CategoriesPage() {
                       </span>
                     </summary>
                     <div className="mt-3 flex flex-col gap-3 rounded-lg bg-surface-2 p-3">
-                      <CategoryForm currency={workspace.currency} defaults={{ id: c.id, name: c.name, color: c.color, budget: c.monthly_budget_minor ? centsToInput(c.monthly_budget_minor) : "" }} />
+                      <CategoryForm currency={workspace.currency} defaults={{ id: c.id, name: c.name, color: c.color, budget: c.monthly_budget_minor ? amountToInput(c.monthly_budget_minor, workspace.currency) : "" }} />
                       <form action={setCategoryArchived}>
                         <input type="hidden" name="id" value={c.id} />
                         <input type="hidden" name="archived" value="1" />

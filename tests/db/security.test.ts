@@ -8,7 +8,7 @@ import { anon, as, createTestDb, createUser, rejects, service, user } from "./ha
 
 const PUBLIC_TABLES = [
   "profiles", "workspaces", "memberships", "invites", "categories",
-  "bills", "expenses", "expense_versions", "audit_log", "notifications",
+  "bills", "expenses", "expense_versions", "audit_log", "notifications", "payment_methods", "saved_filters",
 ];
 
 let db: PGlite;
@@ -130,7 +130,7 @@ describe("roles", () => {
     const edit = (who: string) =>
       as(db, user(who), (tx) =>
         tx.query<{ ok: boolean }>(
-          "select update_expense($1, 2000, null, '2026-12-01', 'Owner''s', 'Cash', null, 'Fix amount') as ok",
+          "select update_expense($1, 2000, 'KES', 1, null, '2026-12-01', 'Owner''s', 'Cash', null, '{}', 'Fix amount') as ok",
           [ownersExpense],
         ),
       );
@@ -180,7 +180,7 @@ describe("permanent history", () => {
     const edit = (amount: number) =>
       as(db, user(u.member), (tx) =>
         tx.query<{ ok: boolean }>(
-          "select update_expense($1, $2, null, '2026-12-01', 'Naivas', 'Cash', null, 'Receipt says 1,300') as ok",
+          "select update_expense($1, $2, 'KES', 1, null, '2026-12-01', 'Naivas', 'Cash', null, '{}', 'Receipt says 1,300') as ok",
           [id, amount],
         ),
       );
@@ -202,7 +202,7 @@ describe("permanent history", () => {
     const id = await insertExpense(u.member);
     await rejects(
       as(db, user(u.member), (tx) =>
-        tx.query("select update_expense($1, 5, null, '2026-12-01', 'Shop', 'Cash', null, '')", [id]),
+        tx.query("select update_expense($1, 5, 'KES', 1, null, '2026-12-01', 'Shop', 'Cash', null, '{}', '')", [id]),
       ),
       /reason is required/,
     );
